@@ -26,12 +26,14 @@ export function AudioAttachmentPlayer({
   name,
   source,
   readFailed,
+  failureText,
   onStatusChange,
   onRetry,
 }: {
   name: string;
   source: { url: string; mimeType?: string } | null;
   readFailed: boolean;
+  failureText?: string;
   onStatusChange(status: MobileMediaPlayerStatus): void;
   onRetry(): void;
 }) {
@@ -43,7 +45,6 @@ export function AudioAttachmentPlayer({
   const [dragTime, setDragTime] = useState<number | null>(null);
   const failed = readFailed || status?.state === 'error';
   const playing = status?.state === 'playing' || (status?.state === 'waiting' && status.paused === false);
-  // iOS can stop preloading at metadata until the user requests play.
   const loading = !status || (status.state === 'waiting' && !playing && !status.canStart);
   const duration = status?.duration ?? 0;
   const canSeek = !failed && status?.canSeek === true && duration > 0;
@@ -89,7 +90,7 @@ export function AudioAttachmentPlayer({
           {failed ? (
             <View style={styles.failure}>
               <Text accessibilityLiveRegion="polite" style={styles.status}>
-                {readFailed ? t('files.preview.readFailed')
+                {readFailed ? (failureText ?? t('files.preview.readFailed'))
                   : t('message.renderer.mediaError', { label: audioLabel, error: '' })}
               </Text>
               <Pressable

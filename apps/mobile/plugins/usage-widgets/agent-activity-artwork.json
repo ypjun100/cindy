@@ -1,8 +1,8 @@
 {
   "defaultMascot": "cindy",
   "sources": {
-    "../desktop/native/agent-island/macos-agent-island-helper.swift": "8feb18f09d3af6bf70617ab250cdbf09c9aefea437de7277879c3b38a769fb89",
-    "../desktop/native/agent-island/live-activity/CindyAgentActivityWidget.swift": "e30e35f3a41f2ff60e55348e575f99de0f4595bae5b88beac69b24eba72a7c92",
+    "../desktop/native/agent-island/macos-agent-island-helper.swift": "16599033ddfb39f7ec5cbdf2be0f93ae8c5db5201261b5d118b0b08fd8773e16",
+    "../desktop/native/agent-island/live-activity/CindyAgentActivityWidget.swift": "770b07ec94bbc06d81ed6ced3d8dee87b09812faa8682a7f509407c87fff467b",
     "../desktop/native/agent-island/mascots/annie.png": "923c64827c4ae04e16fa5e44b84b139c3a3ba67c079ba9e00d338330693f5fb4",
     "../desktop/native/agent-island/mascots/blackcat.png": "5d0d2378d2bc3d55f6ee6fc40ad22670fe8c83ccc346db60dbaa8cc0f6f1530c",
     "../desktop/native/agent-island/mascots/boli.png": "3fd1e43d60be800b224bc4f600ba8a3379497afa86c57dd0404b003d1f22fa9d",

@@ -31,9 +31,11 @@ import {
   isMobileAuthOwnerCurrent,
 } from "@/auth/authOwnerGeneration";
 import {
-  normalizeMobileAgentCapabilities,
-  type MobileAgentCapabilities,
-} from "@/session/agentCapabilities";
+  buildAgentCapabilitiesCacheKey,
+  getCachedAgentCapabilities,
+} from "@/session/agentCapabilitiesCache";
+import { loadMobileAgentCapabilities } from "@/session/loadMobileAgentCapabilities";
+import type { MobileAgentCapabilities } from "@/session/agentCapabilities";
 import { ModelPickerSheet } from "@/session/ModelPickerSheet";
 import {
   resolveHostModelGroup,
@@ -67,7 +69,6 @@ const SCHEDULE_REFUSAL_KEYS = {
   'bound-model-selection': 'plugins.automationBoundModelSelectionUnsupported',
 } as const satisfies Record<ScheduleUnsupportedReason, string>;
 
-/** Opening this draft never writes a schedule. Only the native Save gesture may create one. */
 export function PluginScheduleDraft({
   intent,
   deviceId,
@@ -84,10 +85,13 @@ export function PluginScheduleDraft({
     styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const [picker, setPicker] = useState(false),
+    [pickerVisible, setPickerVisible] = useState(false),
+    [busy, setBusy] = useState(false),
+    [saveError, setSaveError] = useState<string | null>(null);
   const link = useDeviceLink(),
     maker = useMobileMakerTransport(deviceId),
-    providers = useDeviceProviders(deviceId);
-  // 旧版电脑会静默丢掉运行位置，只有它声明支持定时任务的位置选择才列出远程模型。
+    providers = useDeviceProviders(deviceId, picker);
   const [capabilities, setCapabilities] = useState<MobileAgentCapabilities | null>();
   const remoteSupported = capabilities?.supportsScheduleAgentDeviceSelection === true;
   const owner = useRef(getMobileAuthOwner()).current,
@@ -125,25 +129,27 @@ export function PluginScheduleDraft({
     }));
   };
   const [checkEnabled, setCheckEnabled] = useState(true);
-  const [picker, setPicker] = useState(false),
-    [pickerVisible, setPickerVisible] = useState(false),
-    [busy, setBusy] = useState(false),
-    [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setCapabilities(undefined);
-    maker
-      .getCapabilities("claude-code")
+    const cached = getCachedAgentCapabilities(buildAgentCapabilitiesCacheKey(deviceId, "claude-code"));
+    setCapabilities(cached ?? undefined);
+    void loadMobileAgentCapabilities({
+      deviceId,
+      agentKind: "claude-code",
+      openLink: link.openLink,
+      getCapabilities: () => maker.getCapabilities("claude-code"),
+      isCurrent: () => !cancelled,
+    })
       .then((value) => {
-        if (!cancelled) setCapabilities(normalizeMobileAgentCapabilities(value));
+        if (!cancelled) setCapabilities(value);
       })
       .catch(() => {
-        if (!cancelled) setCapabilities(null);
+        if (!cancelled) setCapabilities(cached ?? null);
       });
     return () => {
       cancelled = true;
     };
-  }, [maker]);
+  }, [deviceId, link.openLink, maker]);
   const remoteCatalogs = useRemoteAgentCatalogs({
     enabled: (picker || !!draft.modelAgentDeviceId) && remoteSupported,
     controlledDeviceId: deviceId,
@@ -154,6 +160,7 @@ export function PluginScheduleDraft({
     deviceId,
     picker || draft.agentKind === "acp",
     pushRefreshActive,
+    link.connectionEpoch,
   );
   const remotePluginEngines = useControlledRemotePluginEngines({
     controlledDeviceId: deviceId,
@@ -215,8 +222,6 @@ export function PluginScheduleDraft({
         "maker:schedule:create",
         [{ ...buildMobileScheduleInput({
           ...draft,
-          // The draft has no notification switch. Only apply its desktop
-          // default if the execution device has not opted out.
           notifyDesktop: draft.notifyDesktop && capabilities?.supportsScheduleDesktopNotification !== false,
         }),
           ...(checkEnabled && intent.preRunPlugin ? { preRunPlugin: intent.preRunPlugin } : {}),
@@ -229,8 +234,6 @@ export function PluginScheduleDraft({
       onClose();
     } catch (error) {
       if (alive.current) {
-        // DeviceLinkContext unwraps the peer's IPC message. INVALID_PARAMS is
-        // a pre-write validation receipt, so the draft stays editable.
         const invalidParamsPrefix = '[INVALID_PARAMS]';
         const suffix = isCurrent() && error instanceof Error && error.message.startsWith(invalidParamsPrefix)
           ? error.message.slice(invalidParamsPrefix.length)
@@ -262,6 +265,7 @@ export function PluginScheduleDraft({
     deviceId,
     maker,
     picker || Boolean(draft.modelGroup),
+    link.connectionEpoch,
   );
   const selectScheduleModelGroup = async (
     id: string,
@@ -289,7 +293,7 @@ export function PluginScheduleDraft({
       fastMode: route.fastMode ?? overrides?.fastMode ?? false,
       modelGroup: id,
     }));
-    setPicker(false);
+    setPickerVisible(false);
     return true;
   };
   const scheduleModelGroupOptions = useHostModelGroupPickerOptions(
@@ -543,7 +547,6 @@ export function PluginScheduleDraft({
         keyboardAvoidingBehavior={Platform.OS === "ios" ? "padding" : "height"}
         emptyHint={t("plugins.modelsUnavailable")}
         unified={{
-          // 旧版电脑不认运行位置，不能把远程模型列出来再悄悄在本机运行。
           remote: remoteSupported
             ? {
                 catalogs: remoteCatalogs,
@@ -554,13 +557,13 @@ export function PluginScheduleDraft({
           scope: JSON.stringify([owner.accountKey, deviceId]),
           agents: ["claude-code", "codex", "pi"],
           ...(scheduleModelGroupOptions ? { modelGroups: scheduleModelGroupOptions } : {}),
-          loadCapabilities: async (kind) => {
-            const caps = normalizeMobileAgentCapabilities(
-              await maker.getCapabilities(kind),
-            );
-            if (!caps) throw new Error("CAPABILITIES_UNAVAILABLE");
-            return caps;
-          },
+          loadCapabilities: (kind, isOpen) => loadMobileAgentCapabilities({
+            deviceId,
+            isCurrent: isOpen,
+            agentKind: kind,
+            openLink: link.openLink,
+            getCapabilities: (targetKind) => maker.getCapabilities(targetKind as typeof kind),
+          }),
           ...(allPluginEngines.length > 0 || activePluginEngine
             ? {
                 pluginEngines: {

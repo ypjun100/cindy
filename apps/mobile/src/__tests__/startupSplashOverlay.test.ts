@@ -8,13 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { darkColors, lightColors, motionDuration } from "@/theme/tokens";
 
-/**
- * 启动 splash 覆盖层契约:启动闸门链全程共用根部一个常驻 splash 实例。
- * 回归背景:此前每道闸门(端点清单/canary 渠道/OTA 门/auth 恢复)各自渲染独立的
- * splash,交接 remount 会露出 surface 底色,产生"红→白→红"闪帧(2026-07 用户实报)。
- */
 describe("startup splash overlay", () => {
-  // Windows 检出(core.autocrlf)下源文件是 CRLF,归一化行尾让含 \n 的断言跨平台成立。
   const read = (rel: string) =>
     readFileSync(resolve(process.cwd(), rel), "utf8").replace(/\r\n/g, "\n");
 
@@ -22,12 +16,9 @@ describe("startup splash overlay", () => {
     const layout = read("app/_layout.tsx");
 
     expect(layout).toContain("from '@/components/StartupSplashOverlay'");
-    // 常驻实例只能有一个;需要用户交互的闸门屏才隐藏它(端点错误 / 强更阻断)。
-    // 这里不锁死整个表达式字面量,避免后续增删闸门时连带改断言。
     expect(layout.match(/<StartupSplashOverlay/g)).toHaveLength(1);
     expect(layout).toMatch(/hidden=\{endpointGate\.status === 'error'/);
     expect(layout).toMatch(/hidden=\{[^}]*forcedUpdate !== null\}/);
-    // 闸门链各关不许再各自渲染 splash 实例(splash-preview 路由是唯一例外)。
     expect(layout).not.toContain('variant="splash"');
   });
 
@@ -39,6 +30,46 @@ describe("startup splash overlay", () => {
     expect(layout).toContain("if (!channelGate.ready) return null;");
     expect(index).toContain("if (!auth.initialized) return null;");
     expect(index).not.toContain('variant="splash"');
+  });
+
+  it("defers non-first-screen bridges while keeping startup, auth, push, share, and outbox immediate", () => {
+    const layout = read("app/_layout.tsx");
+    const deferredStart = layout.indexOf("function DeferredStartupBridges()");
+    const rootAfterStart = layout.indexOf("function RootAfterUpdateChannel(");
+    const navGateStart = layout.indexOf("function NavigationGate()");
+    expect(deferredStart).toBeGreaterThan(-1);
+    expect(rootAfterStart).toBeGreaterThan(deferredStart);
+    const deferredSection = layout.slice(deferredStart, rootAfterStart);
+    const rootAfterSection = layout.slice(rootAfterStart, layout.indexOf("function RootAfterEndpoints()"));
+    const navGateSection = layout.slice(navGateStart, layout.indexOf("function EndpointHandoffBridge("));
+
+    for (const bridge of [
+      "<CarPlayCompanionBridge />",
+      "<WatchVoiceBridge />",
+      "<RemoteHistoryPrefetchBridge />",
+      "<UsageWidgetBridge />",
+      "<AgentActivityBridge />",
+      "<ShortcutsRuntimeBridge />",
+      "<HandheldModeBridge />",
+    ]) {
+      expect(deferredSection).toContain(bridge);
+      expect(rootAfterSection).not.toContain(bridge);
+    }
+
+    for (const critical of [
+      "<AuthProvider>",
+      "<AuthHandoffBridge />",
+      "<PushNotificationsBridge />",
+      "<DeviceLinkProvider>",
+      "<NotificationActionBridge />",
+      "<MobileOutboxBridge />",
+      "<DeferredStartupBridges />",
+    ]) {
+      expect(rootAfterSection).toContain(critical);
+    }
+
+    expect(navGateSection).toContain("<IncomingShareBridge />");
+    expect(navGateSection).toMatch(/<DeferredStartupMount waitForSplash=\{false\}>\s*<ShortcutsForegroundBridge \/>\s*<\/DeferredStartupMount>/);
   });
 
   it("fades the Android native-frame bridge before releasing the outer overlay", () => {
@@ -60,9 +91,7 @@ describe("startup splash overlay", () => {
     expect(overlay).toContain("handoffContext?.state.reducedMotion");
   });
 
-  it("keeps the native splash background consistent and Android artwork theme-independent", () => {
-    // iOS displays the solid backdrop. Android uses the same backdrop and hero
-    // in light and dark mode before JavaScript can read the launch state.
+  it("keeps iOS unchanged while Android uses a theme-independent brand anchor", () => {
     const appConfig = JSON.parse(read("app.json")) as {
       expo: { plugins: (string | [string, Record<string, unknown>])[] };
     };
@@ -97,13 +126,9 @@ describe("startup splash overlay", () => {
       imageWidth: 128,
       dark: {
         backgroundColor: darkColors.brandSplashBackground,
-        image: "./assets/login/login-hero@2x.png",
       },
     });
 
-    // Android 12 has a 96dp safe radius without an icon background. At
-    // imageWidth=128 the Peach Rose artwork stays within 60.4dp from center.
-    // Pin the verified assets to catch artwork swaps that could reintroduce cropping.
     const heroSha256 = (file: string) =>
       createHash("sha256")
         .update(readFileSync(resolve(process.cwd(), file)))
@@ -111,16 +136,17 @@ describe("startup splash overlay", () => {
     expect(heroSha256("assets/login/login-hero@2x.png")).toBe(
       "aed60df9e6c3552d2ca33b8f9ea6ee246b0852393c90922c63334f6e488caa9d",
     );
-    // JS bridge 的无倍率 require 在高密度设备会选 @3x，亦需锁住同构资产。
-    expect(heroSha256("assets/login/login-hero@3x.png")).toBe(
-      "ca6292c37be217190cfe1eb0637ef5d1276f8b89719b6ef93ae9cb66ff792176",
+    expect(heroSha256("assets/login/login-hero@2x.webp")).toBe(
+      "ebac6a2f56545aee04b8ae76dfcdc55e2b194c450ed12d39c382a2848b05c0e3",
+    );
+    expect(heroSha256("assets/login/login-hero@3x.webp")).toBe(
+      "432cd3632ca449f72f28b8722d91f094e5404e8e1897b94aabb4381b27576006",
     );
   });
 
   it("generates a dedicated Android splash icon and the same light/night brand background", () => {
     const nodeRequire = createRequire(import.meta.url);
     const expoCli = nodeRequire.resolve("expo/bin/cli");
-    // The Expo CLI keeps its state in ~/.expo; give it a home of its own, not the test runner's.
     const expoHome = mkdtempSync(join(tmpdir(), "cindy-expo-home-"));
     let output: string;
     try {

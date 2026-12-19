@@ -13,7 +13,7 @@ import { ChevronRight } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import type { PluginTaskPreferences } from "@cindy/device-link";
 import { Text } from "@/components/AppText";
-import { useDeviceLink } from "@/device-link/DeviceLinkContext";
+import { useDeviceLinkActions } from "@/device-link/useDeviceLinkActions";
 import { useDeviceProviders } from "@/device-link/useDeviceProviders";
 import { useMobileMakerTransport } from "@/device-link/useMobileMakerTransport";
 import {
@@ -27,9 +27,11 @@ import {
   useHostModelGroupsPayload,
 } from "@/session/hostModelGroups";
 import {
-  normalizeMobileAgentCapabilities,
-  type MobileAgentCapabilities,
-} from "@/session/agentCapabilities";
+  buildAgentCapabilitiesCacheKey,
+  getCachedAgentCapabilities,
+} from "@/session/agentCapabilitiesCache";
+import { loadMobileAgentCapabilities } from "@/session/loadMobileAgentCapabilities";
+import type { MobileAgentCapabilities } from "@/session/agentCapabilities";
 import {
   findPluginEngine,
   isPluginEngineEffort,
@@ -51,7 +53,6 @@ import {
 } from "@/theme";
 import { invokePlugin } from "./pluginClient";
 
-/** Native Host settings. Author content has no access to this invoke or stored configuration. */
 export function PluginTaskSettings({
   deviceId,
   pluginId,
@@ -60,25 +61,21 @@ export function PluginTaskSettings({
 }: {
   deviceId: string;
   pluginId: string;
-  /** Who a save holds the computer's slot for (shown if the page is mounted again while it is out). */
   holder: PluginSlotHolder;
   pushRefreshActive?: boolean;
 }) {
   const { t } = useTranslation(),
-    { invoke } = useDeviceLink(),
+    { invoke, openLink } = useDeviceLinkActions(),
     { colors } = useTheme(),
     styles = useThemedStyles(makeStyles);
-  const maker = useMobileMakerTransport(deviceId),
-    providers = useDeviceProviders(deviceId);
   const [preferences, setPreferences] = useState<PluginTaskPreferences>();
   const [error, setError] = useState(false),
     [picker, setPicker] = useState(false),
     [busy, setBusy] = useState(false);
+  const maker = useMobileMakerTransport(deviceId),
+    providers = useDeviceProviders(deviceId, picker);
   const [capabilities, setCapabilities] =
     useState<MobileAgentCapabilities | null>(null);
-  // The computer's management slot (pluginManagementSlot.ts): a save takes it when pressed and releases it with its
-  // own token when the write settles, even if this form was closed or mounted again meanwhile; while anyone holds
-  // it (another save, an install, an update…), or this plugin has a pending check, the controls are unavailable.
   const { slot } = usePluginManagementSlot();
   const blocked = !slot.available(who);
   const alive = useRef(true),
@@ -133,18 +130,23 @@ export function PluginTaskSettings({
   useEffect(() => {
     let cancelled = false;
     if (!picker) return;
-    setCapabilities(null);
-    void maker
-      .getCapabilities(agent)
-      .then((raw) => {
-        if (!cancelled && current())
-          setCapabilities(normalizeMobileAgentCapabilities(raw));
+    const cached = getCachedAgentCapabilities(buildAgentCapabilitiesCacheKey(deviceId, agent));
+    if (cached) setCapabilities(cached);
+    void loadMobileAgentCapabilities({
+      deviceId,
+      agentKind: agent,
+      openLink,
+      getCapabilities: (kind) => maker.getCapabilities(kind as typeof agent),
+      isCurrent: () => !cancelled && current(),
+    })
+      .then((result) => {
+        if (!cancelled && current()) setCapabilities(result);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [picker, maker, agent]);
+  }, [deviceId, openLink, picker, maker, agent]);
   const save = async (patch: Record<string, unknown>) => {
     if (!preferences || !current()) return false;
     const token = slot.tryAcquire("task-settings", who);
@@ -164,7 +166,6 @@ export function PluginTaskSettings({
         setError(true);
         Alert.alert(t("plugins.actionFailed"));
       }
-      // Unknown receipt is read back only; configuration writes are never automatically replayed.
       return false;
     } finally {
       slot.release(token);
@@ -210,8 +211,6 @@ export function PluginTaskSettings({
     maker,
     picker || activeModelGroup !== null,
   );
-  // Same sources as an ordinary task on that computer. Older Hosts do not save a run
-  // location, so they keep listing only their own models.
   const remoteSupported = preferences?.remoteRoutes === true;
   const remoteCatalogs = useRemoteAgentCatalogs({
     enabled: remoteSupported && (picker || agentDeviceId !== null),
@@ -426,22 +425,30 @@ export function PluginTaskSettings({
               }
             : {}),
           scope: JSON.stringify([owner.accountKey, deviceId]),
+          fallbackOption: {
+            title: t("plugins.followDefault"),
+            selected: !config?.model,
+            onSelect: async () => {
+              const result = await save({ model: null });
+              if (result && current()) setPicker(false);
+              return result;
+            },
+          },
           agents: ["claude-code", "codex", "pi"],
           ...(taskModelGroupOptions ? { modelGroups: taskModelGroupOptions } : {}),
-          loadCapabilities: async (kind) => {
-            const caps = normalizeMobileAgentCapabilities(
-              await maker.getCapabilities(kind),
-            );
-            if (!caps) throw new Error("CAPABILITIES_UNAVAILABLE");
-            return caps;
-          },
+          loadCapabilities: (kind, isOpen) => loadMobileAgentCapabilities({
+            deviceId,
+            agentKind: kind,
+            openLink,
+            getCapabilities: (targetKind) => maker.getCapabilities(targetKind as typeof kind),
+            isCurrent: () => isOpen() && current(),
+          }),
           onSelect: async (value, source) => {
             const result = await save({
               model: {
                 agentKind: value.agent === "claude-code" ? "cc" : value.agent,
                 model: value.modelId,
                 providerId: value.providerId,
-                // Null explicitly selects the Host, including a same-named local model.
                 ...(remoteSupported ? { agentDeviceId: source?.deviceId ?? null } : {}),
                 ...(value.effort ? { effort: value.effort } : {}),
                 fastMode: value.fast,

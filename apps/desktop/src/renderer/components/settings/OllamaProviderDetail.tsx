@@ -32,11 +32,18 @@ import {
   LocalModelManualDownload,
   localModelBrowserItems,
 } from './LocalModelDownloadUI';
+import { useProvidersPageApi } from './providersPageApi';
 
 function formatModelSize(bytes?: number): string {
   if (!bytes || bytes <= 0) return '';
   const gb = bytes / (1024 * 1024 * 1024);
   return gb >= 10 ? `${Math.round(gb)} GB` : `${gb.toFixed(1)} GB`;
+}
+
+function pullErrorKey(kind: ReturnType<typeof classifyOllamaPullError>) {
+  if (kind === 'disk-full') return 'bots.import.diskFull';
+  if (kind === 'permission-denied') return 'bots.import.permissionDenied';
+  return `settings.providers.local.pullError.${kind}`;
 }
 
 function PullMeter({ pull }: { pull: LocalModelPullProgress }) {
@@ -46,12 +53,13 @@ function PullMeter({ pull }: { pull: LocalModelPullProgress }) {
     <DownloadMeter
       label={pull.name}
       progress={pullDownloadProgress(pull)}
-      error={errorKind ? t(`settings.providers.local.pullError.${errorKind}`) : null}
+      error={errorKind ? t(pullErrorKey(errorKind)) : null}
     />
   );
 }
 
 export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
+  const pageApi = useProvidersPageApi();
   const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<LocalRuntimeStatus | null>(null);
   const [models, setModels] = useState<LocalInstalledModel[]>([]);
@@ -82,8 +90,6 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
         for (const [name, item] of Object.entries(current)) {
           if (!next[name] && item.phase === 'error') next[name] = item;
         }
-        // A slow list response must not undo progress, start, pause or completion
-        // events received after that request began. Keep terminal deletions too.
         for (const [name, revision] of updatedPulls.current) {
           if (revision <= since && !pendingPulls.current.has(name)) continue;
           if (current[name]) next[name] = current[name];
@@ -113,7 +119,7 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
     const generation = ++refreshGeneration.current;
     const since = progressRevision.current;
     const statusSince = statusRevision.current;
-    const result = await window.electronAPI.maker.localModelList();
+    const result = await pageApi.maker.localModelList();
     if (generation !== refreshGeneration.current) return;
     if (statusSince === statusRevision.current) setStatus(result.status);
     setModels(result.models);
@@ -128,14 +134,14 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
 
   useEffect(() => {
     void refresh().catch(() => undefined);
-    const offCatalog = window.electronAPI.maker.onProvidersChanged(() => {
+    const offCatalog = pageApi.maker.onProvidersChanged(() => {
       void refresh().catch(() => undefined);
     });
-    const offStatus = window.electronAPI.maker.onLocalModelStatus((next) => {
+    const offStatus = pageApi.maker.onLocalModelStatus((next) => {
       statusRevision.current += 1;
       setStatus(next as LocalRuntimeStatus);
     });
-    const offPull = window.electronAPI.maker.onLocalModelPullProgress((next) => {
+    const offPull = pageApi.maker.onLocalModelPullProgress((next) => {
       upsertPull(next as LocalModelPullProgress);
     });
     return () => {
@@ -149,7 +155,7 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
   const handleStart = async () => {
     setBusy(true);
     try {
-      const next = await window.electronAPI.maker.localModelStart();
+      const next = await pageApi.maker.localModelStart();
       setStatus(next);
       await refresh();
     } catch {
@@ -177,10 +183,8 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
     try {
       let result;
       try {
-        result = await window.electronAPI.maker.localModelPull(name);
+        result = await pageApi.maker.localModelPull(name);
       } finally {
-        // Release only this IPC's guard, before awaiting a refresh that may
-        // outlive a resumed download. Never clear another call's guard later.
         pendingPulls.current.delete(key);
       }
       if (result.stopped) {
@@ -207,7 +211,7 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
       toast.error(
         code === 'PRECONDITION_FAILED'
           ? t('settings.providers.local.conflict')
-          : t(`settings.providers.local.pullError.${kind ?? 'generic'}`),
+          : t(pullErrorKey(kind ?? 'generic')),
       );
     }
   };
@@ -216,9 +220,9 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
     try {
       const current = pulls[canonicalOllamaModelRef(name)];
       if (reason === 'cancel' && current?.phase === 'paused') {
-        await window.electronAPI.maker.localModelDiscardPaused(name);
+        await pageApi.maker.localModelDiscardPaused(name);
       } else {
-        await window.electronAPI.maker.localModelAbort(reason, name);
+        await pageApi.maker.localModelAbort(reason, name);
       }
       if (reason === 'cancel') {
         upsertPull({ name, status: 'cancelled', phase: 'cancelled', done: true });
@@ -260,9 +264,9 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
   const renderCatalogCard = (entry: CuratedOllamaModel) => {
     const installed = models.some((model) => ollamaModelRefsEqual(model.name, entry.libraryName));
     const pull = pulls[canonicalOllamaModelRef(entry.libraryName)];
-    const pulling = Boolean(pull && (!pull.done || pull.phase === 'paused'));
-    const failed = pull?.phase === 'error';
-    if (!searching && installed && !pulling && !failed) return null;
+    const pulling = Boolean(pull && pull.phase !== 'error' && (!pull.done || pull.phase === 'paused'));
+    const failed = !installed && pull?.phase === 'error';
+    if (!searching && installed && !pulling) return null;
     const lowMemory = memoryGb > 0 && memoryGb < entry.minUnifiedMemoryGb;
     const badge =
       !searching && featured[0]?.id === entry.id
@@ -318,7 +322,15 @@ export function OllamaProviderDetail({ onChanged }: { onChanged: () => void }) {
             />
           )
         }
-        progress={pulling && pull ? <PullMeter pull={pull} /> : undefined}
+        progress={
+          failed ? (
+            <span role="status" className="text-11 leading-snug" style={{ color: 'var(--error-flat)' }}>
+              {t(pullErrorKey(classifyOllamaPullError(pull.error, pull.name)))}
+            </span>
+          ) : pulling && pull ? (
+            <PullMeter pull={pull} />
+          ) : undefined
+        }
       />
     );
   };

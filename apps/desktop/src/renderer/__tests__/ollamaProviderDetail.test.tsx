@@ -23,6 +23,7 @@ const model = {
   id: 'test',
   name: 'Test model',
   libraryName: 'test:latest',
+  aliases: [],
   minUnifiedMemoryGb: 8,
   sizeBytes: 1024,
 };
@@ -93,6 +94,55 @@ const mount = async () => {
   });
 };
 
+describe('Ollama catalog download errors', () => {
+  const retry = 'settings.providers.local.retryDownload';
+
+  it.each([
+    ['manifest unknown', 'settings.providers.local.pullError.not-found'],
+    ['unauthorized', 'settings.providers.local.pullError.unauthorized'],
+    ['no space left on device', 'bots.import.diskFull'],
+    ['permission denied', 'bots.import.permissionDenied'],
+    ['', 'settings.providers.local.pullError.generic'],
+  ])('keeps the hint for %s until retry starts', async (message, hint) => {
+    pull.mockRejectedValueOnce(new Error(message));
+    await mount();
+    await act(async () => {
+      fireEvent.click(download());
+    });
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(screen.queryByTestId('progress')).toBeNull();
+    fireEvent.click(screen.getByText(retry));
+    expect(screen.queryByText(hint)).toBeNull();
+    expect(screen.getByTestId('progress').textContent).toBe('starting');
+  });
+
+  it('keeps errors scoped to the failed tag', async () => {
+    const variant = { ...model, id: 'small', libraryName: 'test:small' };
+    list.mockResolvedValue({
+      ...snapshot([{ ...progress(70, 'error'), done: true, error: 'not-found' }]),
+      catalog: [model, variant],
+      featured: [variant],
+    });
+    await mount();
+    fireEvent.click(download());
+    expect(pull).toHaveBeenCalledWith('test:small');
+    expect(screen.getByText('settings.providers.local.pullError.not-found')).toBeTruthy();
+    expect(screen.getByTestId('progress').textContent).toBe('starting');
+  });
+
+  it('suppresses stale failures for installed models in search', async () => {
+    list.mockResolvedValue({
+      ...snapshot([{ ...progress(70, 'error'), done: true, error: 'not-found' }]),
+      models: [{ name: 'test' }],
+    });
+    await mount();
+    fireEvent.change(document.getElementById('ollama-model-search')!, { target: { value: 'test' } });
+    expect(screen.getByText('settings.providers.local.alreadyInstalled')).toBeTruthy();
+    expect(screen.queryByText('settings.providers.local.pullError.not-found')).toBeNull();
+    expect(screen.queryByText(retry)).toBeNull();
+  });
+});
+
 describe('Ollama download snapshot ordering', () => {
   it('does not replace a newly started download with a late empty list', async () => {
     await mount();
@@ -155,7 +205,6 @@ describe('Ollama download snapshot ordering', () => {
     const old = deferred<ReturnType<typeof snapshot>>();
     list.mockReturnValueOnce(old.promise);
     await act(async () => first.resolve({ stopped: true }));
-    // Resume while the old call is still awaiting its post-stop list refresh.
     const input = document.querySelector('#ollama-manual-download')!;
     fireEvent.change(input, { target: { value: 'test' } });
     const manual = screen.getAllByText(downloadLabel).at(-1)!;
@@ -184,5 +233,18 @@ describe('Ollama download snapshot ordering', () => {
     fireEvent.click(manual);
     expect(screen.getByTestId('progress').textContent).toBe('25');
     expect(pull).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers managed Ollama install on Linux with accurate archive size hint', async () => {
+    const actual = await vi.importActual<typeof import('../components/settings/LocalOllamaInstall')>(
+      '../components/settings/LocalOllamaInstall',
+    );
+    expect(actual.offersManagedOllamaInstall('linux')).toBe(true);
+    expect(actual.offersManagedOllamaInstall('linux', true)).toBe(true);
+    expect(actual.offersManagedOllamaInstall('linux', false)).toBe(false);
+    expect(actual.offersManagedOllamaInstall('freebsd')).toBe(false);
+    expect(actual.managedOllamaInstallSizeHint('linux')).toBe('1.7GB');
+    expect(actual.managedOllamaInstallSizeHint('win32')).toBe('1.4GB');
+    expect(actual.managedOllamaInstallSizeHint('darwin')).toBe('150MB');
   });
 });

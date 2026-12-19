@@ -6,8 +6,6 @@ export default {
   viewport: { width: 800, height: 600 },
   real: 'AskUserQuestionPrompt, voice choice draft/confirmation, CompanionVoiceToolbar, question references, prompt shell and themes',
   notCovered: 'Actual microphone/ASR/TTS, task execution, host file contents, browser navigation and remote connectivity',
-  // Keep the real dictation hook/state UI; microphone capture and its worklet
-  // are outside this fixture, so only the microphone and host are fake.
   stubs: {
     'src/renderer/voice-input/workletUrl': 'export function getVoiceInputWorkletUrl() { return "/fixture-worklet.js"; }',
     'src/renderer/voice-input/captureSession': `export async function startVoiceInputCaptureSession(options) {
@@ -39,6 +37,7 @@ export default {
     'option-preview': { about: 'Option preview renders readable markdown outside the option button', viewport: { width: 760, height: 760 }, data: { question: '发出预览这条现状说明，要发吗？', preview: true } },
     'option-preview-narrow': { about: 'Option preview remains readable and scrollable at 320 px', viewport: { width: 320, height: 640 }, data: { question: '发出预览这条现状说明，要发吗？', preview: true } },
     'async-image-compose': { about: 'Async question supports single-select option, note, image thumbnails, and removal', viewport: { width: 800, height: 700 }, data: { question: '你希望按哪一版调整？', asyncImages: true } },
+    'async-remote-compose': { about: 'Remote async question submits a single-select option and note together without image controls', data: { question: '你希望按哪一版调整？', asyncRemote: true } },
     'answered-images': { about: 'Answered bubbles show pure-image answers without Skipped and combined option + note + image', viewport: { width: 800, height: 640 }, data: { question: '' } },
     'multi-step-unlabeled': { about: 'Multi-question unlabeled step pills share the header row as uniform 28px circles flush with options and input', viewport: { width: 840, height: 560 }, data: { question: '' } },
     'async-queue-multi': { about: 'Multi-card async queue overview and labeled step pills stay pinned above scroll without duplicate headers', viewport: { width: 820, height: 640 }, data: { question: '' } },
@@ -79,10 +78,6 @@ export default {
       await checkSingleLine();
       await page.locator('textarea').fill('已重新登录，另补充一个现象。\n这里应该有充足的文字输入空间。');
       await checkComposer();
-      // Regression #10732 / review r4580889358: expanding at two rows used to
-      // leave plan feedback overflow hidden when later input exceeded its cap.
-      // Exercise the real fields in the browser; the old geometry-only checks
-      // never crossed the scroll threshold. UI/e2e tier, two rows -> twelve -> two.
       const field = page.locator('textarea');
       await field.fill(Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 行反馈`).join('\n'));
       await checkComposer();
@@ -159,13 +154,50 @@ export default {
       radius: parseFloat(getComputedStyle(node).borderTopLeftRadius),
       width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height,
     }));
+    if (ui.case === 'async-remote-compose') {
+      const label = '可以，按这版实现';
+      const note = '按钮保留在右下角';
+      const addImage = page.getByTestId('ask-user-add-image');
+      const receipt = page.getByTestId('mcp-form-receipt');
+      const option = page.getByRole('button', { name: new RegExp(label) });
+      assert.equal(await addImage.count(), 0);
+      await page.getByRole('button', { name: await ui.t('chat.askUserQuestion.customAnswer') }).click();
+      assert.equal(await addImage.count(), 0);
+      const input = page.getByPlaceholder(await ui.t('chat.askUserQuestion.answerPlaceholder'));
+      await input.fill(note);
+      await option.click();
+      assert.equal(await receipt.count(), 0);
+      assert.equal(await option.getAttribute('aria-pressed'), 'true');
+      await option.click();
+      assert.equal(await receipt.count(), 0);
+      assert.equal(await option.getAttribute('aria-pressed'), 'false');
+      assert.equal(await input.inputValue(), note);
+      await option.click();
+      assert.equal(await option.getAttribute('aria-pressed'), 'true');
+      assert.equal(await receipt.count(), 0);
+      await ui.capture('selected');
+      await page.getByRole('button', { name: await ui.t('chat.askUserQuestion.submit'), exact: true }).click();
+      await receipt.waitFor();
+      assert.deepEqual(JSON.parse(await receipt.textContent()), {
+        answers: { '你希望按哪一版调整？': JSON.stringify([label, note]) },
+      });
+      return;
+    }
     if (ui.case === 'async-image-compose') {
-      await page.getByTestId('ask-user-image-strip').waitFor();
-      assert.equal(await page.getByAltText('layout-a.png').count(), 1);
-      assert.equal(await page.getByAltText('layout-b.png').count(), 1);
-      await page.getByRole('button', { name: 'Remove layout-a.png' }).click();
-      assert.equal(await page.getByAltText('layout-a.png').count(), 0);
-      assert.equal(await page.getByAltText('layout-b.png').count(), 1);
+      const strip = page.getByTestId('ask-user-image-strip');
+      const firstThumbnail = strip.getByAltText('layout-a.png', { exact: true });
+      const remainingThumbnail = strip.getByAltText('layout-b.png', { exact: true });
+      const remainingHoverPreview = page.locator('img[alt="layout-b.png"]:not([data-testid="ask-user-image-strip"] img)');
+      await strip.waitFor();
+      assert.equal(await firstThumbnail.count(), 1);
+      assert.equal(await remainingThumbnail.count(), 1);
+      assert.equal(await remainingHoverPreview.count(), 0);
+      await strip.getByRole('button', { name: 'Remove layout-a.png', exact: true }).click();
+      assert.equal(await page.getByAltText('layout-a.png', { exact: true }).count(), 0);
+      await remainingThumbnail.hover();
+      await remainingHoverPreview.waitFor({ state: 'visible' });
+      assert.equal(await remainingHoverPreview.count(), 1);
+      assert.equal(await remainingThumbnail.count(), 1);
       await page.getByRole('button', { name: await ui.t('chat.askUserQuestion.submit'), exact: true }).click();
       await page.getByTestId('mcp-form-receipt').waitFor();
       const parsed = JSON.parse(await page.getByTestId('mcp-form-receipt').textContent());
@@ -180,15 +212,12 @@ export default {
       const scrollBox = await page.getByTestId('interaction-prompt-scroll-region').boundingBox();
       const pinnedBox = await page.getByTestId('interaction-prompt-pinned').boundingBox();
       const questionBox = await page.getByText('关于「PR 维护及合并」', { exact: false }).boundingBox();
-      // Every unlabeled step pill is a uniform 28x28 circle regardless of check icon vs digit.
       assert.ok(Math.abs(step0.width - step0.height) <= 0.5, `answered step circle ${step0.width}x${step0.height}`);
       assert.ok(Math.abs(step2.width - step2.height) <= 0.5, `active step circle ${step2.width}x${step2.height}`);
       assert.ok(Math.abs(step0.width - step2.width) <= 0.5 && Math.abs(step0.height - step3.height) <= 0.5, 'step pills share identical geometry');
-      // Step pills sit in the top header bar aligned with Minimize and separated from the question below.
       assert.ok(Math.abs(step0.y - minimize.y) <= 2, `steps share top row with minimize (${step0.y} vs ${minimize.y})`);
       assert.ok(step0.y + step0.height <= scrollBox.y + 1, 'steps stay pinned outside the scroll region');
       assert.ok(questionBox.y - (step0.y + step0.height) >= 10, `clear vertical gap above question (${questionBox.y - (step0.y + step0.height)}px)`);
-      // Right edges of Minimize, pinned composer, and option list stay flush.
       const optRight = await page.getByRole('button', { name: /严格对齐 XDial/ }).evaluate((n) => n.getBoundingClientRect().right);
       assert.ok(Math.abs(pinnedBox.x + pinnedBox.width - (minimize.x + minimize.width)) <= 1, 'pinned row right edge aligns with minimize');
       assert.ok(Math.abs(optRight - (minimize.x + minimize.width)) <= 1.5, `option right edge aligns with minimize (${optRight} vs ${minimize.x + minimize.width})`);
@@ -236,7 +265,6 @@ export default {
       const firstCard = page.getByTestId('ask-user-history-bubble').first();
       const firstQuestion = await firstCard.getByText('是否保留当前草稿', { exact: false }).boundingBox();
       const firstToggle = await firstCard.getByTestId('ask-user-followup-toggle').boundingBox();
-      // Without header badges, Follow-up button shares the first question row instead of creating a blank top bar.
       assert.ok(Math.abs(firstToggle.y - firstQuestion.y) <= 6, `inline toggle shares first row (${firstToggle.y} vs ${firstQuestion.y})`);
       await firstCard.getByTestId('ask-user-followup-toggle').click();
       await firstCard.getByTestId('ask-user-followup-editor-0').waitFor();
@@ -252,6 +280,22 @@ export default {
       return;
     }
     if (ui.case.startsWith('option-preview')) {
+      const badgeLabel = await ui.t('chat.askUserQuestion.recommended');
+      const recommended = page.getByRole('button', { name: /发送/ }).filter({
+        has: page.getByText(badgeLabel, { exact: true }),
+      });
+      assert.equal(await recommended.getByText('发送', { exact: true }).count(), 1);
+      const rowAppearance = (node) => ({
+        background: getComputedStyle(node).backgroundColor,
+        leftBorder: getComputedStyle(node, '::before').borderLeftWidth,
+      });
+      const ordinary = page.getByRole('button', { name: /先不发/ });
+      assert.deepEqual(await recommended.evaluate(rowAppearance), await ordinary.evaluate(rowAppearance));
+      const badge = recommended.getByText(badgeLabel, { exact: true });
+      assert.ok(await badge.isVisible());
+      const badgeBox = await badge.boundingBox();
+      const descriptionBox = await recommended.getByText('按预览原文发到群里。', { exact: true }).boundingBox();
+      assert.ok(badgeBox && descriptionBox && descriptionBox.x + descriptionBox.width >= badgeBox.x + badgeBox.width);
       const previewBox = page.getByTestId('ask-user-option-preview-1');
       await previewBox.waitFor();
       assert.ok((await previewBox.textContent()).includes('镜像与自动更新'), 'Option preview markdown renders visibly');
@@ -271,7 +315,6 @@ export default {
     const voiceFrame = await readVoiceFrame();
     assert.equal(voiceFrame.width, voiceFrame.height);
     assert.ok(voiceFrame.radius >= voiceFrame.height / 2);
-    // The free-text badge stays in the option badges' column; the mic sits before it.
     const optionBadgeRight = await page.getByRole('button', { name: /可以，按这版实现/ })
       .evaluate((node) => node.lastElementChild.getBoundingClientRect().right);
     const customBadge = await page.getByTestId('ask-user-custom-badge').evaluate((node) => {

@@ -63,8 +63,10 @@ vi.mock("@/device-link/useMobileMakerTransport", () => ({
   useMobileMakerTransport: () => maker,
 }));
 vi.mock("@/auth/authOwnerGeneration", () => ({
-  getMobileAuthOwner: () => ({ accountKey: "owner" }),
+  getMobileAuthOwner: () => ({ accountKey: "owner", accountId: "owner", generation: 1 }),
   isMobileAuthOwnerCurrent: () => h.ownerCurrent,
+  subscribeMobileAuthOwner: () => () => undefined,
+  subscribeMobileAuthOwnerSafe: () => () => {},
 }));
 vi.mock("@/session/useRemoteAgentCatalogs", () => ({
   useRemoteAgentCatalogs: () => h.catalogs,
@@ -88,6 +90,7 @@ vi.mock("@/session/ModelPickerSheet", () => ({
   },
 }));
 import { PluginScheduleDraft } from "@/plugins/PluginScheduleDraft";
+import { resetAgentCapabilitiesCache } from "@/session/agentCapabilitiesCache";
 
 const intent = {
   id: "i1",
@@ -127,6 +130,7 @@ const clickButton = async (label: string) => {
 
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  resetAgentCapabilitiesCache();
   h.providers = [{ id: "local", models: {} }];
   h.pluginEngines = [];
   h.remotePluginEngines = [];
@@ -179,9 +183,6 @@ it("lists remote catalogs and creates the schedule with the selected location", 
   });
 });
 
-// #13806, component unit: the native plugin draft had no notification switch
-// but always sent desktop=true. Exercise the Save action with a cloud peer
-// and ensure an expired owner scope cannot expose the peer's refusal.
 it.each([true, false])("uses the cloud notification default and fences a refused save (same owner: %s)", async sameOwner => {
   h.capabilities = { supportsScheduleDesktopNotification: false };
   h.invoke.mockImplementationOnce(async () => {
@@ -199,8 +200,6 @@ it.each([true, false])("uses the cloud notification default and fences a refused
   expect(host.textContent).not.toContain(sameOwner ? unconfirmed : refusal);
 });
 
-// Replay the actual Host Device Link messages at the same unwrapped error
-// boundary used by the draft, with the controller's Chinese strings.
 it.each([
   ['desktop-notifications', 'automationDesktopNotificationUnsupported'],
   ['agent-location', 'automationRemoteAgentLocationUnsupported'],
@@ -219,8 +218,6 @@ it.each([
   expect(h.invoke).toHaveBeenCalledTimes(2);
 });
 
-// The Save action receives uncontrolled peer errors. Empty or unrelated codes
-// must keep the draft in its unknown-result state instead of inventing a refusal.
 it.each([
   ["empty reason", "[INVALID_PARAMS]  "],
   ["other prefix", "[OTHER] The chosen folder does not exist"],
@@ -312,8 +309,6 @@ it("selects local and remote plugin engines and submits acp schedule inputs", as
     deviceId: "studio",
     deviceName: "Studio",
   }];
-  // Exercise the combined paths: the native picker must dismiss before the
-  // draft reopens, and engine selection must preserve the draft's pre-run check.
   const draftIntent = { ...intent, preRunPlugin: { pluginId: "p1", onFailure: "allow" } } as const;
   await renderDraft(draftIntent);
   expect(h.picker.unified.pluginEngines.engines).toHaveLength(2);
@@ -350,4 +345,45 @@ it("selects local and remote plugin engines and submits acp schedule inputs", as
     fastMode: false,
     preRunPlugin: draftIntent.preRunPlugin,
   });
+});
+
+it("waits for picker onClosed before reopening the draft sheet after selecting a model group", async () => {
+  const { resetHostModelGroupsCacheForTests } = await import("@/session/hostModelGroups");
+  resetHostModelGroupsCacheForTests();
+  const originalList = (maker as any).listModelGroups;
+  const originalResolve = (maker as any).resolveModelGroup;
+  (maker as any).listModelGroups = async () => ({
+    routes: [{
+      id: "g1",
+      name: "Workhorse",
+      strategy: "priority",
+      candidates: [{ agentKind: "codex", providerId: "local", model: "gpt-6" }],
+    }],
+    sourceRoutes: [],
+    expandedRoutes: [],
+  });
+  (maker as any).resolveModelGroup = async () => ({
+    outcome: "routed",
+    groupName: "Workhorse",
+    modelName: "GPT-6",
+    route: { agentKind: "codex", providerId: "local", model: "gpt-6", effort: "high", fastMode: false },
+  });
+  try {
+    await renderDraft();
+    await clickButton("plugins.taskModel");
+    await act(async () => h.sheet.onClosed());
+    await act(async () => {});
+    expect(h.picker.visible).toBe(true);
+    await act(async () => {
+      await h.picker.unified.modelGroups.onSelect("g1");
+    });
+    expect(h.picker.visible).toBe(false);
+    expect(h.sheet.visible).toBe(false);
+    await act(async () => h.picker.onClosed());
+    expect(h.sheet.visible).toBe(true);
+  } finally {
+    (maker as any).listModelGroups = originalList;
+    (maker as any).resolveModelGroup = originalResolve;
+    resetHostModelGroupsCacheForTests();
+  }
 });

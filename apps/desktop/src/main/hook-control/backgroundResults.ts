@@ -1,12 +1,12 @@
+import type { AttachmentUpload } from './attachmentUpload.js';
 import { randomUUID } from 'node:crypto';
 import { makeTurnEnd, type HookMessage } from '@cindy/slack-hook-protocol';
 import type { HookSessionRunner } from './dispatcher';
 import type { HookBindingStore } from './bindings';
 import { providerForExternalKey } from './providerRouting.js';
-import { isSilencedSchedulerTurn } from '../scheduler-host/silent-output.js';
+import { isSilencedTurnEvent } from '../maker-ipc/turnNotificationState.js';
 import { isRelayedChannelTurnSource, type ChannelTurnSource } from '../maker-ipc/channelTurnSignal.js';
 
-/** Shares the normal observer/final attachment collector; no task replay or outbox. */
 export function createBackgroundResults(deps: {
   bindings: HookBindingStore;
   runner: HookSessionRunner;
@@ -14,6 +14,7 @@ export function createBackgroundResults(deps: {
   allowed(connectionId: string, workingDir: string): boolean;
   sender(connectionId: string): ((message: HookMessage) => boolean) | undefined;
   generation(): number;
+  upload?(connectionId: string): AttachmentUpload | undefined;
   log: { warn(message: string): void };
 }) {
   const watches = new Map<string, { cancel(): void; active: boolean }>();
@@ -31,18 +32,26 @@ export function createBackgroundResults(deps: {
       const state = { cancel: () => {}, active: true };
       watches.set(sessionId, state);
       const detach = () => { if (watches.get(sessionId) === state) watches.delete(sessionId); };
-      // Desktop input stays in the app. Scheduler turns are only known at terminal (turnOrigin);
-      // a silenced run then sends only its failure. Other-task mail and harness wake-ups (no send)
-      // share the personal IM predicate. A wake-up inside the hook's own turn is owned above.
       let relay: 'all' | 'failure' | 'none' | null = null;
+      const single = senders.length === 1 ? senders[0] : null;
+      const upload = single && deps.upload?.(single.connectionId);
       state.cancel = deps.runner.watchContinuation({
+        ...(single ? { source: { im: providerForExternalKey(single.externalKey) === 'slack' ? 'slack' : 'telegram' } } : {}),
+        ...(upload && single ? {
+          uploadAttachment: (file, progress, check) => upload(file, progress, () => {
+            check?.();
+            if (relay !== 'all' || !state.active || generation !== deps.generation() ||
+                deps.sender(single.connectionId) !== single.send || !deps.allowed(single.connectionId, workingDir) ||
+                deps.bindings.get(single.connectionId, single.externalKey) !== sessionId) throw new Error('STALE_UPLOAD');
+          }),
+        } : {}),
         sessionId, workingDir,
         isDirAuthorized: (dir) => senders.some((t) => deps.allowed(t.connectionId, dir)),
         onClaim() {}, onProgress() {},
-        onSettling(origin) {
-          relay ??= origin?.kind === 'scheduler'
-            ? (isSilencedSchedulerTurn(origin) ? 'failure' : 'all')
-            : isRelayedChannelTurnSource(source) ? 'all' : 'none';
+        onSettling(origin, completion) {
+          relay ??= isSilencedTurnEvent(sessionId, completion ?? { turnOrigin: origin })
+            ? 'failure'
+            : origin?.kind === 'scheduler' || isRelayedChannelTurnSource(source) ? 'all' : 'none';
           detach();
         },
         onAbandon: () => { state.active = false; detach(); },

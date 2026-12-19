@@ -1,3 +1,10 @@
-/** The Peach Rose silhouette and wave cutout on a 24 × 24 template canvas. */
+export const CINDY_MARK_TRANSFORM =
+  "translate(0 0)";
 export const CINDY_MARK_PATH =
   "M3.4 12.1C5 7.1 11.2 3.1 17.4 2.7C20.2 2.5 21.3 4.3 21.2 6.6C19.2 9.7 15.8 10.7 11.7 11.8C8.7 12.6 5.6 13.5 3 15.4C3 14.2 3.1 13.1 3.4 12.1Z M3.2 17.1C5.8 15.1 9.1 14.3 12.2 13.4C15.8 12.4 19 11.3 21 9.1C20.8 15.4 17.3 20.9 11.6 21.3C7.9 21.5 4.2 20.4 3.2 17.1Z";
+export const CINDY_MARK_EARRING_PATH =
+  "M12 12Z";
+export const CINDY_MARK_EARRING_COLOR = "#F70121";
+
+export const BRAND_ARROW_PATH =
+  "M19 10.7224V13.2775L7 22V15.1088L11.2366 11.9974L7 8.8859V2L19 10.7224Z";

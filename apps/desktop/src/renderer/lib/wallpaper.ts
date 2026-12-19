@@ -39,7 +39,6 @@ export function getBundledWallpaperAsset(id: WallpaperId, kind: 'image' | 'video
   return BUNDLED_WALLPAPERS[id]?.[kind];
 }
 
-/** The remaining official originals use the main-process downloader. */
 export function isCdnWallpaper(id: WallpaperId): id is keyof typeof wallpaperManifest {
   return (
     !BUNDLED_WALLPAPERS[id] &&
@@ -56,7 +55,6 @@ export function isSceneWallpaper(id: WallpaperId): boolean {
   );
 }
 
-/** Decorative artwork; the application applies a theme-derived readability veil. */
 const BUILTIN_WALLPAPER_BACKGROUNDS: Partial<Record<WallpaperId, string>> = {
   'cindy-window': `url("${cindyWindow}")`,
   'cindy-studio': `url("${cindyStudio}")`,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceView } from '@cindy/device-link';
 import type { ApiFetchOptions } from '@/api/client';
-import { DEVICE_LINK_API_BASE_URL } from '@/config/env';
+import { DEVICE_LINK_API_BASE_URL, MOBILE_VISUAL_MOCK_ENABLED } from '@/config/env';
 import { formatRemoteError } from '@/device-link/remoteStatus';
 import { remoteSessionStore } from '@/session/remoteSessionStore';
 import { revokedDevicesStore } from '@/device-link/revokedDevicesStore';
@@ -11,19 +11,28 @@ import {
   isMobileAuthOwnerCurrent,
 } from '@/auth/authOwnerGeneration';
 import {
+  getCachedDeviceDirectory,
+  putCachedDeviceDirectory,
+  removeCachedDeviceDirectoryEntry,
+  renameCachedDeviceDirectoryEntry,
+} from './deviceDirectoryCache';
+import {
   hydrateDeviceIdentityCache,
-  normalizeDeviceDisplayName,
   reconcileDeviceIdentities,
 } from './deviceIdentityStore';
-import { MAX_DEVICE_NAME_LENGTH } from './deviceName';
+import { MAX_DEVICE_NAME_LENGTH, normalizeDeviceDisplayName } from './deviceName';
+import { getActiveSelfHostedRelay, getSelfHostedRelayRouteGeneration } from './selfHostedRelayRouting';
+import { getMobileAgentNetPreferences, mobileAgentNetRequiresEncryption } from './agentNetPreferences';
+import {
+  forgetMobileDeviceCustomIcon,
+  recordMobileDeviceIconMetadata,
+} from './mobileDeviceIconStore';
 
 type ApiFetch = <T>(path: string, options: ApiFetchOptions) => Promise<T>;
 const DEVICE_TIMEOUT_MS = 8_000;
 const REJECTED_DELETE_REFRESH_TIMEOUT_MS = 5_000;
 
 function reconcileListedDevices(incoming: DeviceView[], current: DeviceView[]) {
-  // Prefer home's latest valid identities, falling back to this account's
-  // last successful view. No extra persistent cache is needed.
   const known = [...current, ...remoteSessionStore.getDeviceIdentity()];
   const cache = hydrateDeviceIdentityCache({
     names: Object.fromEntries(
@@ -38,10 +47,22 @@ function reconcileListedDevices(incoming: DeviceView[], current: DeviceView[]) {
   return reconcileDeviceIdentities(incoming, cache).devices;
 }
 
-/** The screen is keyed by accountGeneration so a previous account never shares this state. */
-export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
-  const [devices, setDevices] = useState<DeviceView[]>([]);
+async function fetchMockManagement<T>(path: string, options: ApiFetchOptions): Promise<T> {
+  const { visualMockApiFetch } = await import('@/debug/visualMock');
+  return visualMockApiFetch<T>(path, options, true);
+}
+
+export function useDeviceManagement(accountFetch: ApiFetch, focused: boolean, view: 'directory' | 'management' = 'directory') {
+  const isVisualMock = view === 'management' && MOBILE_VISUAL_MOCK_ENABLED;
+  const apiFetch = isVisualMock ? fetchMockManagement : accountFetch;
+  const initialCachedDevices = useRef<DeviceView[] | null>(null);
+  if (initialCachedDevices.current === null) {
+    const cached = isVisualMock ? null : getCachedDeviceDirectory();
+    initialCachedDevices.current = cached ? reconcileListedDevices([...cached], []) : [];
+  }
+  const [devices, setDevices] = useState<DeviceView[]>(initialCachedDevices.current);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(initialCachedDevices.current.length > 0);
   const [error, setError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<DeviceView | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -91,6 +112,7 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
       return Promise.resolve(null);
     }
     const seq = ++requestSeqRef.current;
+    const relayGeneration = getSelfHostedRelayRouteGeneration();
     const isCurrent = () =>
       lifetime.active &&
       focusedRef.current &&
@@ -108,20 +130,22 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
           if (!isCurrent()) return;
           const next = reconcileListedDevices(result.devices, devicesRef.current);
           devicesRef.current = next;
+          recordMobileDeviceIconMetadata(next);
+          if (!isVisualMock && getSelfHostedRelayRouteGeneration() === relayGeneration) {
+            putCachedDeviceDirectory(owner, relayGeneration, next);
+          }
           setDevices(next);
+          setLoaded(true);
           setLoading(false);
           settleRefreshWaiters(next);
         })
         .catch((cause) => {
-          // Keep the last successful list on transient network errors.
           if (!isCurrent()) return;
           setError(formatRemoteError(cause));
           setLoading(false);
           settleRefreshWaiters(null);
         })
         .finally(() => {
-          // If this was still the latest request when owner/focus/unmount invalidated it,
-          // release any awaiting pull-to-refresh indicator cleanly.
           if (requestSeqRef.current === seq && !isCurrent()) {
             settleRefreshWaiters(null);
           }
@@ -130,8 +154,6 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
   }, [apiFetch, settleRefreshWaiters]);
 
   useEffect(() => {
-    // Closing an editor must preserve scroll position and keep the next action
-    // immediately available. Refresh only on focus or an explicit retry.
     if (!focused) {
       requestSeqRef.current += 1;
       settleRefreshWaiters(null);
@@ -149,7 +171,6 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
 
   const openRename = useCallback(
     (device: DeviceView) => {
-      // Do not race a pending list snapshot or another rename.
       if (loading || savingRef.current || deleteTarget) return;
       setRenameTarget(device);
       setRenameDraft(device.name);
@@ -168,6 +189,7 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
       const name = (draft ?? renameDraft).trim();
       const lifetime = lifetimeRef.current;
       const owner = lifetime.owner;
+      const relayGeneration = getSelfHostedRelayRouteGeneration();
       const isCurrent = () =>
         lifetime.active && isMobileAuthOwnerCurrent(owner);
       if (!isCurrent() || !target || !name || savingRef.current) return;
@@ -177,7 +199,6 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
       }
       if (name.length > MAX_DEVICE_NAME_LENGTH) {
         setRenameDraft(name);
-        // A fresh error also reopens the native prompt after repeated invalid submissions.
         setRenameError(
           new Error(
             i18n.t('devices.management.nameTooLong', {
@@ -208,6 +229,9 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
               : device,
           ),
         );
+        if (!isVisualMock) {
+          renameCachedDeviceDirectoryEntry(owner, relayGeneration, target.deviceId, result.name);
+        }
         remoteSessionStore.renameDevice(target.deviceId, result.name);
         remoteSessionStore.setDeviceIdentity(
           remoteSessionStore
@@ -250,6 +274,9 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
     const owner = lifetime.owner;
     const isCurrent = () => lifetime.active && isMobileAuthOwnerCurrent(owner);
     if (!isCurrent() || !target || savingRef.current) return false;
+    const route = getSelfHostedRelayRouteGeneration();
+    const agentNetGeneration = getMobileAgentNetPreferences().generation;
+    const accountDirectory = getActiveSelfHostedRelay() === null && !mobileAgentNetRequiresEncryption();
     savingRef.current = true;
     setDeleteSaving(true);
     setDeleteError(null);
@@ -268,13 +295,21 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
       setDevices((current) =>
         current.filter((device) => device.deviceId !== target.deviceId),
       );
+      if (!isVisualMock) {
+        removeCachedDeviceDirectoryEntry(owner, route, target.deviceId);
+      }
       remoteSessionStore.removeDevice(target.deviceId);
+      if (accountDirectory && getSelfHostedRelayRouteGeneration() === route
+        && getMobileAgentNetPreferences().generation === agentNetGeneration) {
+        remoteSessionStore.removeDeviceFromDirectory(target.deviceId);
+      }
       remoteSessionStore.setDeviceIdentity(
         remoteSessionStore
           .getDeviceIdentity()
           .filter((item) => item.deviceId !== target.deviceId),
       );
       revokedDevicesStore.clearRevoked(target.deviceId);
+      void forgetMobileDeviceCustomIcon(target.deviceId);
       setDeleteTarget(null);
       return true;
     } catch (cause) {
@@ -283,8 +318,6 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
         setDeleteError(formatRemoteError(cause));
         return false;
       }
-      // A rejection is not proof that the device is online in the list (#7742).
-      // The editor/saving guards prevent a competing refresh while this runs.
       let message = i18n.t('devices.management.deleteOnline');
       try {
         const result = await apiFetch<{ devices: DeviceView[] }>(
@@ -315,8 +348,6 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
               : 'devices.management.deleteRejectedWhileOffline',
         );
       } catch {
-        // Keep the previous list and the existing rejection message on failure
-        // or timeout. Only a confirmed DELETE may clear shared device state.
       }
       if (isCurrent()) setDeleteError(message);
       return false;
@@ -331,6 +362,7 @@ export function useDeviceManagement(apiFetch: ApiFetch, focused: boolean) {
   return {
     devices,
     loading,
+    loaded,
     error,
     refresh,
     openRename,

@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { listHookAgentModels } from '../../desktop/src/main/hook-control/agentModels.js';
 import { createHookBindingStore } from '../../desktop/src/main/hook-control/bindings.js';
-import { createHookDispatcher } from '../../desktop/src/main/hook-control/dispatcher.js';
+import { createHookDispatcher, type HookDispatcherDeps } from '../../desktop/src/main/hook-control/dispatcher.js';
 import { collectOfficialGroupHistoryImages } from '../../desktop/src/main/hook-control/groupHistoryImages.js';
 import { readImProjectCatalog } from '../../desktop/src/main/hook-control/projectCatalogCore.js';
 import { createProjectWorkspaceSync, type ProjectWorkspaceSync } from '../../desktop/src/main/hook-control/projectWorkspaceSync.js';
 import { lookupWorkspaces } from '../../desktop/src/main/hook-control/projectWorkspaces.js';
+import type { HookConnectionConfig, SlackHookConfigState } from '../../desktop/src/main/hook-control/store.js';
 import { buildOfficialBotCommandMenus } from '../../desktop/src/main/im/shared/botCommands.js';
 import { imAttachmentsRoot } from '../../desktop/src/main/im/shared/inboundFileStaging.js';
 import { buildGroupContextPrefix } from '../../desktop/src/main/hook-control/groupWindow.js';
@@ -29,37 +30,65 @@ import { createMainI18n } from '../../desktop/src/main/i18n.js';
 import { createLogger } from '../../desktop/src/main/logger.js';
 import { beginHeadlessGhostSetupTurn } from '../../desktop/src/main/mcp-integrations/ghostSetupInteractionSurface.js';
 import { getForSession, listAll, revParseCommit } from '../../desktop/src/main/worktree/WorktreeManager.js';
-import { resolveFreshSourceBranch } from '../../desktop/src/main/worktree/freshBase.js';
+import { hostHandoffSourceResolvers } from './agent/handoff-source-resolvers.js';
 import { prepareHandoffWorktree } from '../../desktop/src/main/maker-ipc/handoffWorktree.js';
 import type { HostWorktreeLifecycle } from './agent/worktree-lifecycle.js';
 import { BRAND_NAME } from '@cindy/maker-shared/branding';
 import { throwIpcError } from '../../desktop/src/main/utils/ipcValidate.js';
 import { assertTaskNotBusyForArchive } from '../../desktop/src/main/localDb/archiveBusyGuard.js';
 import type { createInputQueue } from './agent/input-queue.mjs';
-import type { createHostTaskRestore } from './agent/task-restore.js';
 import { hostBlobStore, hostMediaIngest, hostMediaJournal } from './media-store.js';
 import type { createHostMessageStore } from './message-store.js';
 import { createHostOfficialTelegramConnection } from './official-telegram-connection.js';
+import { HOST_OFFICIAL_COMPANION_PROVIDERS } from './feishu-companion-routes.js';
 
 interface OfficialTelegramRuntimePorts extends Omit<Parameters<typeof createHostOfficialTelegramConnection>[0],
   'assemble' | 'listAgentModels'> {
   owner: CurrentDbClientSnapshot;
+  resolveCompanionTarget?: HookDispatcherDeps['resolveCompanionTarget'];
   input: ReturnType<typeof createInputQueue>;
   createDraft: HookSessionRunnerPorts['createDraft'];
   createMessage: ReturnType<typeof createHostMessageStore>;
   worktree?(): HostWorktreeLifecycle;
+  ensureImWorktreeReady?: HookSessionRunnerPorts['ensureImWorktreeReady'];
   touchUserSendInDb: HookSessionRunnerPorts['touchUserSendInDb'];
   emitSessionCreated: HookSessionRunnerPorts['emitSessionCreated'];
-  restoreArchivedSession: ReturnType<typeof createHostTaskRestore>['restoreArchivedSessionForSend'];
   isBusyForArchive(id: string): boolean;
   publish(event: Record<string, unknown>): void;
   readHiddenProjects(): readonly string[];
   subscribeProjectsChanged?(notify: () => void): () => void;
 }
 
+export function hostOfficialHookConnection(
+  id: string, config: SlackHookConfigState,
+  urls: Pick<OfficialTelegramRuntimePorts, 'getTelegramUrl' | 'getFeishuUrl' | 'getDiscordUrl' | 'getWecomUrl'>,
+): HookConnectionConfig | null {
+  let channel: { name: string; url: string; enabled: boolean };
+  if (id.endsWith(':discord')) {
+    channel = { name: 'Discord', url: urls.getDiscordUrl?.() ?? '', enabled: config.discordEnabled };
+  } else if (id.endsWith(':wecom')) {
+    channel = { name: 'WeCom', url: urls.getWecomUrl?.() ?? '', enabled: config.wecomEnabled };
+  } else if (id.endsWith(':feishu')) {
+    channel = { name: 'Feishu', url: urls.getFeishuUrl?.() ?? '', enabled: config.feishuEnabled };
+  } else if (id.endsWith(':telegram')) {
+    channel = { name: 'Telegram', url: urls.getTelegramUrl(), enabled: config.telegramEnabled };
+  } else {
+    return null;
+  }
+  const companion = HOST_OFFICIAL_COMPANION_PROVIDERS.find(provider => id.endsWith(`:${provider}`));
+  return {
+    id, ...channel, name: `${BRAND_NAME} ${channel.name}`,
+    ...(companion ? { companionBotId: config.companionBotIds?.[companion] ?? null } : {}),
+    workspaces: lookupWorkspaces(config.workspaces, config.retiredWorkspaces ?? {}),
+    retiredWorkspaceNames: Object.keys(config.retiredWorkspaces ?? {}).filter(
+      name => !Object.hasOwn(config.workspaces, name),
+    ),
+    createdAt: 0,
+  };
+}
+
 export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntimePorts) {
   const localLog = createLogger('host:official-hook-dispatch');
-  // The relay receives protocol outcomes. Channel text and credentials stay out of diagnostics.
   const log = { info() {}, warn() { localLog.warn('Official hook dispatch operation failed'); } };
   const assertCurrent = () => {
     if (!ports.isCurrent()) throwIpcError('NOT_FOUND', 'Account changed');
@@ -68,7 +97,6 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
   const i18n = createMainI18n(() => [Intl.DateTimeFormat().resolvedOptions().locale]);
   const cache = createIntegrationCache({ blobStore: hostBlobStore, ingestMedia: hostMediaIngest.ingestMedia });
   const delivery = createTaskImageDelivery({ ...hostMediaJournal, ingestMedia: hostMediaIngest.ingestMedia });
-  // Keep official files in the owner-scoped tree used by Host task deletion.
   const attachmentRoot = path.join(imAttachmentsRoot(), 'telegram-official', 'sessions');
   const writeTaskColumns = async (id: string, patch: Partial<typeof sessions.$inferInsert>) => {
     assertCurrent();
@@ -94,13 +122,12 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
         try {
           assertCurrent();
           const config = store.get();
-          return config.telegramEnabled || config.feishuEnabled || config.discordEnabled ? store : null;
+          return config.telegramEnabled || config.feishuEnabled || config.discordEnabled || config.wecomEnabled ? store : null;
         } catch { return null; }
       };
       const workspaceSync = createProjectWorkspaceSync({
         getStore: currentStore,
         loadCatalog: () => readImProjectCatalog(ports.readHiddenProjects),
-        // This is a fresh Host settings file. No Desktop directory migration runs here.
         async registerDirectory() {},
         onSynced: result => connection.projectsChanged(result),
         log,
@@ -110,31 +137,14 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
         syncProjectWorkspaces: workspaceSync.run,
         listRecentSessions: () => { assertCurrent(); return listRecentHookSessions(store.get().workspaces); },
         dispatcher: createHookDispatcher({
-          getConnection: id => {
-            if (!ports.isCurrent()) return null;
-            const config = store.get();
-            let channel: { name: string; url: string; enabled: boolean };
-            if (id.endsWith(':discord')) {
-              channel = { name: 'Discord', url: ports.getDiscordUrl?.() ?? '', enabled: config.discordEnabled };
-            } else if (id.endsWith(':feishu')) {
-              channel = { name: 'Feishu', url: ports.getFeishuUrl?.() ?? '', enabled: config.feishuEnabled };
-            } else if (id.endsWith(':telegram')) {
-              channel = { name: 'Telegram', url: ports.getTelegramUrl(), enabled: config.telegramEnabled };
-            } else {
-              return null;
-            }
-            return {
-              id, ...channel, name: `${BRAND_NAME} ${channel.name}`,
-              workspaces: lookupWorkspaces(config.workspaces, config.retiredWorkspaces ?? {}),
-              retiredWorkspaceNames: Object.keys(config.retiredWorkspaces ?? {}).filter(
-                name => !Object.hasOwn(config.workspaces, name),
-              ),
-              createdAt: 0,
-            };
-          },
+          resolveCompanionTarget: ports.resolveCompanionTarget,
+          getConnection: id => ports.isCurrent() ? hostOfficialHookConnection(id, store.get(), ports) : null,
           bindings: createHookBindingStore({ filePath: path.join(ports.ownerRoot, 'hook-bindings.json'), log }),
           terminalLedger: createHookRequestLedger({ filePath: path.join(ports.ownerRoot, 'hook-request-ledger.json'), log }),
+          onDemandWorktree: true,
           runner: createMakerHookSessionRunner({
+            ensureImWorktreeReady: ports.ensureImWorktreeReady,
+            updateQueuedWorkingDir: (id, directory) => ports.input.updateQueuedWorkingDir(id, directory),
             log, assertCurrent,
             attachmentRoot: () => attachmentRoot,
             async prepareNewSession(options) {
@@ -147,7 +157,7 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
               if (!row) await ports.createDraft({
                 id, agentKind: options.agentKind, workDir: options.workingDir,
                 title: options.title ?? 'New task', model: options.model,
-                workspaceKind: options.workspaceKind,
+                workspaceKind: options.workspaceKind, projectDir: options.projectDir,
                 effort: options.effort, fastMode: options.fastMode,
                 permissionMode: options.permissionMode, providerId: options.providerId,
               });
@@ -160,6 +170,7 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
             touchUserSendInDb: (...args) => { assertCurrent(); return ports.touchUserSendInDb(...args); },
             setSessionProviderIdInDb: (id, providerId) => writeTaskColumns(id, { providerId }),
             setSessionSourceInDb: (id, source) => writeTaskColumns(id, { source }),
+            setSessionImChannelInDb: (id, imChannel) => writeTaskColumns(id, { imChannel }),
             setWorktreePathInDb: (id, worktreePath) => writeTaskColumns(id, { worktreePath }),
             emitSessionCreated: id => { assertCurrent(); ports.emitSessionCreated(id); },
             getWorktree: getForSession,
@@ -181,7 +192,7 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
             locale: i18n.getResolvedMainLocale,
             translate: i18n.t,
           }),
-          async prepareWorktree(workingDir) {
+          async prepareWorktree(workingDir, options) {
             assertCurrent();
             const worktree = ports.worktree?.();
             if (!worktree) return { ok: false, message: 'Worktree support is unavailable' };
@@ -192,12 +203,20 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
                 throwIpcError('PRECONDITION_FAILED', 'Host profile ownership changed');
               }
             };
+            const prepOptions =
+              options?.signal || options?.onProgress
+                ? {
+                    ...(options.signal ? { signal: options.signal } : {}),
+                    ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+                  }
+                : undefined;
             const prepared = await prepareHandoffWorktree({
-              getForSession, listAll, resolveCommit: revParseCommit, resolveFreshSource: resolveFreshSourceBranch,
+              getForSession, listAll, resolveCommit: revParseCommit, ...hostHandoffSourceResolvers,
               detectCwd: worktree.detect, listBranches: worktree.listBranches, suggestName: worktree.suggestName,
-              createId: randomUUID,
-              createWorktree: request => worktree.createWorktree(request, { awaitFullCheckout: true, assertWriteAllowed }),
-            }, undefined, workingDir);
+              createId: () => options?.sessionId ?? randomUUID(),
+              createWorktree: (request, createOptions) =>
+                worktree.createWorktree(request, { ...createOptions, awaitFullCheckout: true, deferDbSync: true, assertWriteAllowed }),
+            }, undefined, workingDir, prepOptions);
             if (!prepared.ok) return { ok: false, message: prepared.message };
             return {
               ok: true, sessionId: prepared.sessionId, path: prepared.meta.path,
@@ -212,7 +231,12 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
             rootDir: dialogueWorkspaceRootDir, rootDirs: dialogueWorkspaceRoots,
             async allocateDir(id) { assertCurrent(); return ensureDialogueWorkspaceDir(id, Date.now()); },
           },
-          buildContextPrefix: payload => { assertCurrent(); return buildGroupContextPrefix(payload, false); },
+          buildContextPrefix: payload => {
+            assertCurrent();
+            return buildGroupContextPrefix(payload, false, {
+              ownerName: connection.ownerDisplayName(payload.externalKey),
+            });
+          },
           collectGroupHistoryImages: (...args) => collectOfficialGroupHistoryImages({
             warn: log.warn,
             resolveGroupHistoryImageFile: request => resolveGroupHistoryImageFile({
@@ -220,12 +244,13 @@ export function createHostOfficialTelegramRuntime(ports: OfficialTelegramRuntime
             }, request),
           }, ...args),
           telegramCommandMenus: () => buildOfficialBotCommandMenus((key, locale) => i18n.t(key, locale)),
+          resolveOwnerDisplayName: (_connectionId, externalKey) => connection.ownerDisplayName(externalKey),
+          getLocale: i18n.getResolvedMainLocale,
           abortSession: async id => { await ports.input.stop(id, { keepQueue: true, pauseQueue: true }); },
           stopSessionExplicitly: async id => {
             assertCurrent();
             await ports.input.stop(id, { keepQueue: false, pauseQueue: true });
           },
-          restoreArchivedSession: (id, options) => ports.restoreArchivedSession(id, { ...options, assertAdmitted: assertCurrent }),
           async archiveSessionRow(id) {
             assertCurrent();
             assertTaskNotBusyForArchive(id, ports.isBusyForArchive);
