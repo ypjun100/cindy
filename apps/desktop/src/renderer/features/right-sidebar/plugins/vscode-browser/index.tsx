@@ -5,7 +5,7 @@ import { lazy } from 'react';
 import { normalizePersistableFavicon } from '../../../../../shared/faviconPersistence';
 import { registerTabKind } from '../../registry';
 import type { TabKindPlugin } from '../../types';
-import { WebBrowserTabPillIcon, type WebBrowserState } from '../web-browser';
+import type { WebBrowserState } from '../web-browser';
 
 const BrowserTabBody = lazy(() =>
   import('../web-browser/BrowserTabBody').then((module) => ({ default: module.BrowserTabBody })),
@@ -42,7 +42,7 @@ const plugin: TabKindPlugin<WebBrowserState> = {
     enabled: true,
   },
   TabPillTitle: VscodeTabPillTitle,
-  TabPillIcon: WebBrowserTabPillIcon,
+  TabPillIcon: () => <Code2 size={13} />,
   TabBody: BrowserTabBody,
   defaultState: () => ({ ...DEFAULT_STATE }),
   hydrateState: (raw): WebBrowserState => {

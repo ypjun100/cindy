@@ -139,16 +139,8 @@ export async function openUrlInSidebarBrowser(
 
 export async function openVscodeBrowserTab(
   sessionId: string,
-): Promise<SidebarBrowserOpenResult> {
+): Promise<'opened'> {
   const hostSessionId = resolveEmbeddedSidebarHost(sessionId);
-  const routeResult = await routeSidebarCommand(
-    { type: 'open-web-browser', sessionId: hostSessionId, url: 'https://vscode.dev/' },
-    { userInitiated: true },
-  );
-  if (routeResult !== 'attached') {
-    if (routeResult === 'routed') requestRightSidebarVisibility('open', { sessionId: hostSessionId, userInitiated: true });
-    return routeResult;
-  }
   await ensureHydrated(hostSessionId);
   await addTab(hostSessionId, 'vscode-browser', {
     url: 'https://vscode.dev/',

@@ -167,6 +167,7 @@ describe('production reader to v2 coverage seam', () => {
         'shortcuts.fork-task',
         'shortcuts.increase-reasoning-effort',
         'shortcuts.open-browser-tab',
+        'shortcuts.open-vscode-browser-tab',
         'shortcuts.open-file-browser',
         'shortcuts.open-model-picker',
         'shortcuts.open-task-new-window',
