@@ -1,5 +1,6 @@
 import './file-browser';
 import './web-browser';
+import './vscode-browser';
 import './mail-preview';
 import './retired-feature';
 import './terminal';

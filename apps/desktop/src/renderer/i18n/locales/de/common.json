@@ -9643,6 +9643,10 @@
         "open-browser-tab": {
           "label": "Browser-Tab öffnen",
           "description": "Neuen Tab im integrierten Browser der rechten Seitenleiste öffnen"
+        },
+        "open-vscode-browser-tab": {
+          "label": "VSCode-Browser-Tab öffnen",
+          "description": "Öffnet vscode.dev in einem neuen Seitenleisten-Browser-Tab"
         }
       },
       "none": "Nicht festgelegt",
@@ -12889,11 +12893,13 @@
         "backgroundTasks": "Fortschritt und Ausgabe im Hintergrund verfolgen",
         "sideChat": "Separat mit Kontext aus der Hauptaufgabe fragen",
         "browser": "Webseiten im Panel aufrufen",
+        "vscodeBrowser": "VSCode-Web-Editor im Panel öffnen",
         "terminal": "Befehle ausführen und Ausgabe ansehen"
       },
       "kinds": {
         "fileBrowser": "Dateibrowser",
         "browser": "Browser",
+        "vscodeBrowser": "Browser - VSCode",
         "terminal": "Terminal",
         "review": "Review",
         "subagents": "Subagent",

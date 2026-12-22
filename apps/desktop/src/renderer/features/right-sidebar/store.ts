@@ -353,7 +353,7 @@ function validateTabStateSize(state: unknown): void {
 }
 
 function sanitizeHydratedTabState(kind: string, raw: unknown): unknown {
-  if (kind !== 'web-browser' || !raw || typeof raw !== 'object') return raw;
+  if ((kind !== 'web-browser' && kind !== 'vscode-browser') || !raw || typeof raw !== 'object') return raw;
   const state = raw as Record<string, unknown>;
   if (typeof state.favicon !== 'string') return raw;
   const normalized = normalizePersistableFavicon(state.favicon);
@@ -831,7 +831,7 @@ function forgetClosedTab(sessionId: string, tabId: string, kind: TabKindId): voi
   patchRevisions.delete(key);
   persistedStateBaselines.delete(key);
   clearTabGroup(tabId);
-  if (kind === 'web-browser' || kind === 'file-browser') browserWebviewPool.release(tabId);
+  if (kind === 'web-browser' || kind === 'vscode-browser' || kind === 'file-browser') browserWebviewPool.release(tabId);
   unmarkPopupSpawnedTab(tabId);
   closeNativePopupForTab(tabId);
   if (!isSidebarTabWindow() && isTabPoppedOut(tabId)) {

@@ -9628,6 +9628,10 @@
         "open-browser-tab": {
           "label": "Buka tab peramban",
           "description": "Buka tab baru di peramban bawaan pada bilah sisi kanan"
+        },
+        "open-vscode-browser-tab": {
+          "label": "Buka tab browser VSCode",
+          "description": "Buka vscode.dev di tab browser sidebar baru"
         }
       },
       "none": "Belum diatur",
@@ -12873,11 +12877,13 @@
         "backgroundTasks": "Pantau kemajuan dan output proses latar belakang",
         "sideChat": "Bertanya terpisah dengan konteks dari tugas utama",
         "browser": "Jelajahi halaman web di panel",
+        "vscodeBrowser": "Gunakan editor web VSCode di panel",
         "terminal": "Jalankan perintah, lihat outputnya"
       },
       "kinds": {
         "fileBrowser": "Penjelajah berkas",
         "browser": "Browser",
+        "vscodeBrowser": "Browser - VSCode",
         "terminal": "Terminal",
         "review": "Tinjau",
         "subagents": "Subagent",

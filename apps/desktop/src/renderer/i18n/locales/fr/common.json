@@ -9738,6 +9738,10 @@
         "open-browser-tab": {
           "label": "Ouvrir un onglet navigateur",
           "description": "Ouvrir un nouvel onglet dans le navigateur intégré"
+        },
+        "open-vscode-browser-tab": {
+          "label": "Ouvrir un onglet navigateur VSCode",
+          "description": "Ouvre vscode.dev dans un nouvel onglet du navigateur de la barre latérale"
         }
       },
       "none": "Non défini",
@@ -12992,11 +12996,13 @@
         "backgroundTasks": "Suivre la progression et la sortie en arrière-plan",
         "sideChat": "Poser une question à part avec le contexte de la tâche principale",
         "browser": "Naviguer sur des pages web dans le panneau",
+        "vscodeBrowser": "Ouvrir l'éditeur web VSCode dans le panneau",
         "terminal": "Exécuter des commandes et afficher leur sortie"
       },
       "kinds": {
         "fileBrowser": "Fichiers",
         "browser": "Navigateur",
+        "vscodeBrowser": "Navigateur - VSCode",
         "terminal": "Terminal",
         "review": "Revue",
         "subagents": "Sous-Agent",

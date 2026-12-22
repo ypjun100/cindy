@@ -9581,6 +9581,10 @@
         "open-browser-tab": {
           "label": "브라우저 탭 열기",
           "description": "오른쪽 사이드바에 새 내장 브라우저 탭을 엽니다"
+        },
+        "open-vscode-browser-tab": {
+          "label": "VSCode 브라우저 탭 열기",
+          "description": "오른쪽 사이드바에 vscode.dev 브라우저 탭을 엽니다"
         }
       },
       "none": "설정 안 됨",
@@ -12826,11 +12830,13 @@
         "backgroundTasks": "백그라운드 실행의 진행 상황과 출력 확인",
         "sideChat": "주 작업의 맥락을 이어 별도로 질문",
         "browser": "패널에서 웹페이지 탐색",
+        "vscodeBrowser": "패널에서 VSCode 웹 에디터 사용",
         "terminal": "명령 실행 및 출력 확인"
       },
       "kinds": {
         "fileBrowser": "파일 브라우저",
         "browser": "브라우저",
+        "vscodeBrowser": "브라우저 - VSCode",
         "terminal": "터미널",
         "review": "리뷰",
         "subagents": "하위 에이전트",

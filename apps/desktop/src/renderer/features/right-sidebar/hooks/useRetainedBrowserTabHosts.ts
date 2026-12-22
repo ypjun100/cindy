@@ -14,7 +14,7 @@ export interface TabBodyHostDescriptor {
 }
 
 function canHostGuest(tab: TabState): boolean {
-  return tab.kind === 'web-browser' || tab.kind === 'file-browser';
+  return tab.kind === 'web-browser' || tab.kind === 'vscode-browser' || tab.kind === 'file-browser';
 }
 
 export function useRetainedBrowserTabHosts(

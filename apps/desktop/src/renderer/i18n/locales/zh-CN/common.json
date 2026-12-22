@@ -9575,6 +9575,10 @@
         "open-browser-tab": {
           "label": "新建内置浏览器标签页",
           "description": "在右侧栏中新建一个内置浏览器标签页"
+        },
+        "open-vscode-browser-tab": {
+          "label": "打开 VSCode 浏览器标签页",
+          "description": "在右侧边栏中打开 vscode.dev 浏览器标签页"
         }
       },
       "none": "未设置",
@@ -12826,11 +12830,13 @@
         "backgroundTasks": "跟踪后台运行的进度与输出",
         "sideChat": "基于主任务上下文独立提问",
         "browser": "在面板中浏览网页",
+        "vscodeBrowser": "在面板中使用 VSCode 网页编辑器",
         "terminal": "运行命令，查看输出"
       },
       "kinds": {
         "fileBrowser": "文件浏览器",
         "browser": "浏览器",
+        "vscodeBrowser": "浏览器 - VSCode",
         "terminal": "终端",
         "review": "审查",
         "subagents": "Subagent",

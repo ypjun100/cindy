@@ -9581,6 +9581,10 @@
         "open-browser-tab": {
           "label": "新啟覽器分頁",
           "description": "於右側欄新開內置覽器分頁"
+        },
+        "open-vscode-browser-tab": {
+          "label": "啟 VSCode 覽器分頁",
+          "description": "於右側邊欄中啟 vscode.dev 覽器分頁"
         }
       },
       "none": "未設",
@@ -12826,11 +12830,13 @@
         "backgroundTasks": "追背景所行之進度與輸出",
         "sideChat": "據主差事之上下文，另行發問",
         "browser": "於面板中覽網頁",
+        "vscodeBrowser": "於面板中啟 VSCode 網頁編輯器",
         "terminal": "行命令，觀輸出"
       },
       "kinds": {
         "fileBrowser": "覽卷",
         "browser": "覽器",
+        "vscodeBrowser": "覽器 - VSCode",
         "terminal": "終端",
         "review": "審閱",
         "subagents": "Subagent",
