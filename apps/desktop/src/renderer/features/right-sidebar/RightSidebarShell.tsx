@@ -452,7 +452,7 @@ export const RightSidebarShell = memo(function RightSidebarShell({
         }
       }
       if (kind === 'vscode-browser' && sessionId) {
-        void openVscodeBrowserTab(sessionId).catch((err) => {
+        void openVscodeBrowserTab(sessionId, { workdir, remoteHostId: remoteHostId ?? null }).catch((err) => {
           log.error('handleAdd vscode-browser failed', { sessionId, err });
         });
         return;

@@ -3,7 +3,6 @@ import { createLogger } from '@/lib/logger';
 import { toast } from '@/lib/toast';
 import { extractIpcError } from '@/utils/ipcError';
 import type { RsbPluginPreview, RsbWindowCommandRouteResult } from '../../../../shared/rightSidebarWindow';
-import { sessionsStore } from '@/lib/sessionsStore';
 import { addTab, closeTab, ensureHydrated, getBucket, setActiveTab } from '../store';
 import { requestRightSidebarVisibility } from './sidebarCommands';
 import { routeSidebarCommand } from './detachedSidebarRouting';
@@ -138,10 +137,8 @@ export async function openUrlInSidebarBrowser(
   return 'opened';
 }
 
-async function resolveVscodeUrl(sessionId: string): Promise<string> {
-  const session = sessionsStore.findById(sessionId);
-  const workdir = session?.workingDir;
-  if (!workdir || session.remoteHostId) return 'https://vscode.dev/';
+async function resolveVscodeUrl(workdir: string | null, remoteHostId: string | null): Promise<string> {
+  if (!workdir || remoteHostId) return 'https://vscode.dev/';
   try {
     const context = await window.electronAPI.gitContext.get(workdir);
     if (!context.github) return 'https://vscode.dev/';
@@ -159,9 +156,10 @@ async function resolveVscodeUrl(sessionId: string): Promise<string> {
 
 export async function openVscodeBrowserTab(
   sessionId: string,
+  context?: { workdir?: string; remoteHostId?: string | null },
 ): Promise<'opened'> {
   const hostSessionId = resolveEmbeddedSidebarHost(sessionId);
-  const url = await resolveVscodeUrl(sessionId);
+  const url = await resolveVscodeUrl(context?.workdir ?? null, context?.remoteHostId ?? null);
   await ensureHydrated(hostSessionId);
   await addTab(hostSessionId, 'vscode-browser', {
     url,
