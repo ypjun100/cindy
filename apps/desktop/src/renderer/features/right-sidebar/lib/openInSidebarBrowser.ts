@@ -137,6 +137,21 @@ export async function openUrlInSidebarBrowser(
   return 'opened';
 }
 
+export async function openVscodeBrowserTab(
+  sessionId: string,
+): Promise<'opened'> {
+  const hostSessionId = resolveEmbeddedSidebarHost(sessionId);
+  await ensureHydrated(hostSessionId);
+  await addTab(hostSessionId, 'vscode-browser', {
+    url: 'https://vscode.dev/',
+    title: '',
+    favicon: null,
+    isAudible: false,
+  });
+  requestRightSidebarVisibility('open', { sessionId: hostSessionId, userInitiated: true });
+  return 'opened';
+}
+
 export async function openPluginPreviewInSidebar(
   sessionId: string,
   url: string,

@@ -11,7 +11,7 @@ export async function mergeSidebarWindowBack(
     const snapshot = getSingleTabSnapshot(sessionId, tabId);
     if (
       sessionId &&
-      getBucket(sessionId).tabs.some((t) => t.id === tabId && t.kind === 'web-browser')
+      getBucket(sessionId).tabs.some((t) => t.id === tabId && (t.kind === 'web-browser' || t.kind === 'vscode-browser'))
     ) {
       browserWebviewPool.release(tabId);
     }

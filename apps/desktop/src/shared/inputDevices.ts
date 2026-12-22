@@ -10,6 +10,7 @@ export const INPUT_DEVICE_COMMAND_IDS = [
   'archiveTask',
   'newTask',
   'openBrowserTab',
+  'openVscodeBrowserTab',
   'toggleTaskPin',
   'toggleReviewTab',
   'composer.addPhotos',

@@ -9581,6 +9581,10 @@
         "open-browser-tab": {
           "label": "新增內建瀏覽器分頁",
           "description": "在右側欄中新增一個內建瀏覽器分頁"
+        },
+        "open-vscode-browser-tab": {
+          "label": "開啟 VSCode 瀏覽器分頁",
+          "description": "在右側邊欄中開啟 vscode.dev 瀏覽器分頁"
         }
       },
       "none": "未設定",
@@ -12826,11 +12830,13 @@
         "backgroundTasks": "追蹤背景執行的進度與輸出",
         "sideChat": "根據主任務的上下文獨立提問",
         "browser": "在面板中瀏覽網頁",
+        "vscodeBrowser": "在面板中使用 VSCode 網頁編輯器",
         "terminal": "執行命令，查看輸出"
       },
       "kinds": {
         "fileBrowser": "檔案瀏覽器",
         "browser": "瀏覽器",
+        "vscodeBrowser": "瀏覽器 - VSCode",
         "terminal": "終端",
         "review": "審查",
         "subagents": "Subagent",

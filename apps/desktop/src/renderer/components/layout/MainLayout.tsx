@@ -134,7 +134,7 @@ import {
 import { routeSidebarCommand } from '@/features/right-sidebar/lib/detachedSidebarRouting';
 import { openTerminalFromShortcut } from '@/features/right-sidebar/lib/openTerminalShortcut';
 import { executeSidebarCommand } from '@/features/right-sidebar/lib/executeSidebarCommand';
-import { openUrlInSidebarBrowser } from '@/features/right-sidebar/lib/openInSidebarBrowser';
+import { openUrlInSidebarBrowser, openVscodeBrowserTab } from '@/features/right-sidebar/lib/openInSidebarBrowser';
 import { useSidebarResize } from '@/hooks/useSidebarResize';
 import { useSidebarCardMode } from '@/hooks/useSidebarCardMode';
 import { useSidebarPeek } from '@/hooks/useSidebarPeek';
@@ -1459,7 +1459,7 @@ function MainLayoutContent() {
         ...target,
       })
       .then(() => {
-        if (tab.kind === 'web-browser') browserWebviewPool.release(tabId);
+        if (tab.kind === 'web-browser' || tab.kind === 'vscode-browser') browserWebviewPool.release(tabId);
         if (tab.kind === 'terminal') markPtyDetached(tabId);
       })
       .catch((err) => {
@@ -1876,6 +1876,11 @@ function MainLayoutContent() {
     dispatchInputDeviceAction({ type: 'command', commandId: 'openBrowserTab' });
     return true;
   });
+  useAppShortcut('open-vscode-browser-tab', () => {
+    if (!rightSidebarAvailable) return false;
+    dispatchInputDeviceAction({ type: 'command', commandId: 'openVscodeBrowserTab' });
+    return true;
+  });
   useAppShortcut('switch-split-pane', () =>
     dispatchDesktopShortcutCommand({ type: 'switch-split-pane' }),
   );
@@ -1981,6 +1986,14 @@ function MainLayoutContent() {
           if (!sessionId) return false;
           void openUrlInSidebarBrowser(sessionId, 'about:blank').catch((error) =>
             applicationMenuLog.warn('Codex Micro browser action failed', error),
+          );
+          return true;
+        }
+        case 'openVscodeBrowserTab': {
+          const sessionId = rightSidebarSessionIdRef.current;
+          if (!sessionId) return false;
+          void openVscodeBrowserTab(sessionId).catch((error) =>
+            applicationMenuLog.warn('VSCode browser tab action failed', error),
           );
           return true;
         }

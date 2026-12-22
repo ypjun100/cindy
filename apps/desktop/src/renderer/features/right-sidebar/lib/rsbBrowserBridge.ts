@@ -297,7 +297,7 @@ async function handleTabOpRequest(
       }
       const soloWindow = isSidebarTabWindow();
       const tabs = sessionTabs
-        .filter((tab) => tab.kind === 'web-browser' && (!soloWindow || isTabHostedHere(tab.id)))
+        .filter((tab) => (tab.kind === 'web-browser' || tab.kind === 'vscode-browser') && (!soloWindow || isTabHostedHere(tab.id)))
         .map((tab) => sanitizeLogicalBrowserTab(tab.id, tab.state));
       result = { reqId, ok: true, tabs };
       await api.tabOpResult(result);
@@ -330,7 +330,7 @@ async function handleTabOpRequest(
       const tab = req.tabId
         ? bucket.tabs.find((t) => t.id === req.tabId)
         : pickDefaultBrowserTab(bucket);
-      if (!tab || tab.kind !== 'web-browser') {
+      if (!tab || (tab.kind !== 'web-browser' && tab.kind !== 'vscode-browser')) {
         result = {
           reqId,
           ok: false,
@@ -368,9 +368,9 @@ function pickDefaultBrowserTab(
   bucket: ReturnType<typeof getBucket>,
 ): ReturnType<typeof getBucket>['tabs'][number] | undefined {
   const active = bucket.tabs.find((t) => t.id === bucket.activeTabId);
-  if (active?.kind === 'web-browser') return active;
+  if (active?.kind === 'web-browser' || active?.kind === 'vscode-browser') return active;
   for (let i = bucket.tabs.length - 1; i >= 0; i -= 1) {
-    if (bucket.tabs[i].kind === 'web-browser') return bucket.tabs[i];
+    if (bucket.tabs[i].kind === 'web-browser' || bucket.tabs[i].kind === 'vscode-browser') return bucket.tabs[i];
   }
   return undefined;
 }

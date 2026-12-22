@@ -9738,6 +9738,10 @@
         "open-browser-tab": {
           "label": "Abrir separador do navegador",
           "description": "Abrir um novo separador no navegador integrado"
+        },
+        "open-vscode-browser-tab": {
+          "label": "Abrir separador do navegador VSCode",
+          "description": "Abre o vscode.dev num novo separador do navegador da barra lateral"
         }
       },
       "none": "Não definido",
@@ -12992,11 +12996,13 @@
         "backgroundTasks": "Acompanhar o progresso e os resultados em segundo plano",
         "sideChat": "Perguntar separadamente com o contexto da tarefa principal",
         "browser": "Explorar páginas Web no painel",
+        "vscodeBrowser": "Usar o editor web VSCode no painel",
         "terminal": "Executar comandos e ver os resultados"
       },
       "kinds": {
         "fileBrowser": "Explorador de ficheiros",
         "browser": "Navegador",
+        "vscodeBrowser": "Navegador - VSCode",
         "terminal": "Terminal",
         "review": "Revisão",
         "subagents": "Subagent",

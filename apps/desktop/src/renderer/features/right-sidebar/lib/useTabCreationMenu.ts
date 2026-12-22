@@ -30,6 +30,7 @@ const BOT_SECONDARY_KINDS = new Set<TabKindId>([
 const GROUP_CHAT_ALLOWED_KINDS = new Set<TabKindId>([
   'group-thread-list',
   'web-browser',
+  'vscode-browser',
 ]);
 
 export interface TabCreationSelectionOptions {
@@ -65,10 +66,12 @@ export function useTabCreationMenu({
   const terminalShortcut = useAppShortcutDisplay('open-terminal');
   const reviewShortcut = useAppShortcutDisplay('toggle-review-tab');
   const browserShortcut = useAppShortcutDisplay('open-browser-tab');
+  const vscodeBrowserShortcut = useAppShortcutDisplay('open-vscode-browser-tab');
   const creationShortcuts: Partial<Record<TabKindId, string>> = showCreationShortcuts ? {
     terminal: existingTabs?.some(tab => tab.kind === 'terminal') ? undefined : terminalShortcut,
     review: existingTabs?.some(tab => tab.kind === 'review') ? undefined : reviewShortcut,
     'web-browser': browserShortcut,
+    'vscode-browser': vscodeBrowserShortcut,
   } : {};
   const installedGhosts = useInstalledGhosts();
   const globalTabs = useGlobalTabs();

@@ -23,7 +23,7 @@ export const SETTINGS_READ_SHORTCUT_IDS = [
   'focus-composer', 'open-model-picker', 'toggle-plan-mode', 'toggle-fast-mode',
   'increase-reasoning-effort', 'decrease-reasoning-effort',
   'toggle-right-sidebar', 'toggle-review-tab', 'open-file-browser',
-  'switch-split-pane', 'open-browser-tab',
+  'switch-split-pane', 'open-browser-tab', 'open-vscode-browser-tab',
   'session-history-back', 'session-history-forward', 'region-screenshot',
   'toggle-sidebar', 'open-settings', 'new-maker', 'close-tab-or-window', 'right-tab-prev', 'right-tab-next',
   'find-in-page', 'search-in-project', 'save-file', 'open-terminal', 'zoom-in', 'zoom-out', 'zoom-reset',
@@ -37,7 +37,7 @@ export const SETTINGS_READ_ISLAND_EVENTS = ['start', 'attention', 'complete', 'e
 export const SETTINGS_READ_ISLAND_SOUNDS = ['none', 'startup-chime', 'ring-chime', 'item-found', 'gem-collect', 'item-fanfare', 'victory-fanfare', 'error-buzz', 'secret-chime'] as const;
 export const SETTINGS_READ_COMMAND_IDS = [
   'composer.toggleFastMode', 'approval.approve', 'approval.decline', 'forkTask', 'composer.submit', 'feedback',
-  'toggleTerminal', 'copyConversationMarkdown', 'archiveTask', 'newTask', 'openBrowserTab', 'toggleTaskPin',
+  'toggleTerminal', 'copyConversationMarkdown', 'archiveTask', 'newTask', 'openBrowserTab', 'openVscodeBrowserTab', 'toggleTaskPin',
   'toggleReviewTab', 'composer.addPhotos', 'settings', 'manageTasks', 'composer.increaseReasoningEffort',
   'composer.decreaseReasoningEffort', 'openFolder', 'composer.addFiles', 'openSkills', 'composer.togglePlanMode',
   'navigateForward', 'toggleSidebar', 'toggleRightSidebar', 'navigateBack', 'toggleFullscreen', 'composer.focus',

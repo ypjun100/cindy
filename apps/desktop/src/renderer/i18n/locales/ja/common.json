@@ -9581,6 +9581,10 @@
         "open-browser-tab": {
           "label": "ブラウザタブを開く",
           "description": "右サイドバーに新しい内蔵ブラウザタブを開きます"
+        },
+        "open-vscode-browser-tab": {
+          "label": "VSCodeブラウザタブを開く",
+          "description": "右サイドバーにvscode.devブラウザタブを開きます"
         }
       },
       "none": "未設定",
@@ -12826,11 +12830,13 @@
         "backgroundTasks": "バックグラウンド実行の進捗と出力を確認",
         "sideChat": "メインタスクの文脈を引き継いで別途質問",
         "browser": "パネル内でウェブページを閲覧",
+        "vscodeBrowser": "パネルでVSCodeウェブエディタを使用",
         "terminal": "コマンドを実行して出力を確認"
       },
       "kinds": {
         "fileBrowser": "ファイルブラウザ",
         "browser": "ブラウザ",
+        "vscodeBrowser": "ブラウザ - VSCode",
         "terminal": "ターミナル",
         "review": "レビュー",
         "subagents": "サブエージェント",
