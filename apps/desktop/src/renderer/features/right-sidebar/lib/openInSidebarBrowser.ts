@@ -138,29 +138,20 @@ export async function openUrlInSidebarBrowser(
   return 'opened';
 }
 
-function parseGithubRemote(remoteUrl: string): { owner: string; repo: string } | null {
-  const httpsMatch = remoteUrl.match(/github\.com\/([^/]+)\/([^/.]+?)(?:\.git)?$/);
-  if (httpsMatch) return { owner: httpsMatch[1], repo: httpsMatch[2] };
-  const sshMatch = remoteUrl.match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?$/);
-  if (sshMatch) return { owner: sshMatch[1], repo: sshMatch[2] };
-  return null;
-}
-
 async function resolveVscodeUrl(sessionId: string): Promise<string> {
   const session = sessionsStore.findById(sessionId);
   const workdir = session?.workingDir;
-  if (!workdir) return 'https://vscode.dev/';
+  if (!workdir || session.remoteHostId) return 'https://vscode.dev/';
   try {
-    const [remoteUrl, context] = await Promise.all([
-      window.electronAPI.gitContext.getRemoteUrl(workdir),
-      window.electronAPI.gitContext.get(workdir),
-    ]);
-    if (!remoteUrl) return 'https://vscode.dev/';
-    const github = parseGithubRemote(remoteUrl);
-    if (!github) return 'https://vscode.dev/';
+    const context = await window.electronAPI.gitContext.get(workdir);
+    if (!context.github) return 'https://vscode.dev/';
+    const { owner, repo } = context.github;
     const branch = context.head?.branch;
-    if (branch) return `https://vscode.dev/github/${github.owner}/${github.repo}/tree/${branch}`;
-    return `https://vscode.dev/github/${github.owner}/${github.repo}`;
+    if (branch) {
+      const encodedBranch = branch.split('/').map(encodeURIComponent).join('/');
+      return `https://vscode.dev/github/${owner}/${repo}/tree/${encodedBranch}`;
+    }
+    return `https://vscode.dev/github/${owner}/${repo}`;
   } catch {
     return 'https://vscode.dev/';
   }

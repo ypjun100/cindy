@@ -10,6 +10,11 @@ export interface GitHeadInfo {
   shortSha: string | null;
 }
 
+export interface GitGithubRemote {
+  owner: string;
+  repo: string;
+}
+
 export interface GitHeadLocation {
   headPath: string;
   gitDir: string;
@@ -163,4 +168,43 @@ async function readGitHeadContent(workdir: string, options?: ReadGitHeadOptions)
     content = await fs.readFile(loc.headPath, 'utf8').catch(() => null);
   }
   return content;
+}
+
+const GIT_CONFIG_MAX_BYTES = 32768;
+
+export function parseGithubRemoteUrl(url: string): GitGithubRemote | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== 'github.com') return null;
+    const segments = parsed.pathname.replace(/\.git$/, '').split('/').filter(Boolean);
+    if (segments.length >= 2) return { owner: segments[0], repo: segments[1] };
+  } catch {
+    const scp = url.match(/^[^@]*@github\.com:([^/]+)\/(.+?)(?:\.git)?$/);
+    if (scp) return { owner: scp[1], repo: scp[2] };
+  }
+  return null;
+}
+
+export async function readGitOriginGithub(
+  workdir: string,
+  opts?: { authorizeGitDir?: (dir: string) => Promise<void> },
+): Promise<GitGithubRemote | null> {
+  const loc = await resolveHeadLocation(workdir);
+  if (!loc) return null;
+  const commonDir = await resolveGitCommonDir(loc.gitDir);
+  const configPath = path.join(commonDir, 'config');
+  if (opts?.authorizeGitDir) {
+    try { await opts.authorizeGitDir(commonDir); } catch { return null; }
+  }
+  let content: string;
+  try {
+    const buf = await readBoundedFileFollowLinks(configPath, GIT_CONFIG_MAX_BYTES);
+    if (!buf) return null;
+    content = buf.toString('utf8');
+  } catch { return null; }
+  const originBlock = content.match(/\[remote\s+"origin"\]\s*\n((?:\t[^\n]*\n?)*)/);
+  if (!originBlock) return null;
+  const urlLine = originBlock[1].match(/^\turl\s*=\s*(.+)$/m);
+  if (!urlLine) return null;
+  return parseGithubRemoteUrl(urlLine[1].trim());
 }

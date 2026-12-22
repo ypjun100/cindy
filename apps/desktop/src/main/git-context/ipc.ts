@@ -113,7 +113,6 @@ export const GIT_CONTEXT_INVOKE = {
   GET: 'git-context:get',
   GET_FOR_SESSION: 'git-context:get-for-session',
   GET_FOR_SSH_DRAFT: 'git-context:get-for-ssh-draft',
-  GET_REMOTE_URL: 'git-context:get-remote-url',
   FIND_LINKED_WORKTREE: 'git-context:find-linked-worktree',
   WATCH: 'git-context:watch',
   UNWATCH: 'git-context:unwatch',
@@ -509,19 +508,6 @@ export function registerGitContextIpc(deps?: { readGitlabPluginToken?: (host: st
     return gitContextService!.get(dir);
   });
 
-  ipcMain.handle(GIT_CONTEXT_INVOKE.GET_REMOTE_URL, async (_e, workdir: unknown) => {
-    const dir = requireString(workdir, 'workdir');
-    try {
-      const { stdout } = await gitExec(['remote', 'get-url', 'origin'], dir, {
-        timeoutMs: 3_000,
-        repairSafeDirectory: false,
-        extraEnv: { LC_ALL: 'C' },
-      });
-      return stdout.trim() || null;
-    } catch {
-      return null;
-    }
-  });
 
   ipcMain.handle(GIT_CONTEXT_INVOKE.GET_FOR_SESSION, async (event, payload: unknown) => {
     const obj = payload as {

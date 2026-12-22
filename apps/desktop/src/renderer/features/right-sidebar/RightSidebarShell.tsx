@@ -48,6 +48,7 @@ import { acceptPluginViewIntent, capturePluginViewIntent } from '@/cindy-brain/p
 import { findInstalledGhostByInstanceId } from '../../../shared/pluginIdentity';
 import { useTabCreationMenu } from './lib/useTabCreationMenu';
 import { openGroupThreadListTab } from './lib/openTopicTab';
+import { openVscodeBrowserTab } from './lib/openInSidebarBrowser';
 import { groupIdFromBotGroupSidebarSessionId } from '@/features/bots/botGroupSidebarSession';
 import {
   isTabPoppedOut,
@@ -449,6 +450,12 @@ export const RightSidebarShell = memo(function RightSidebarShell({
           });
           return;
         }
+      }
+      if (kind === 'vscode-browser' && sessionId) {
+        void openVscodeBrowserTab(sessionId).catch((err) => {
+          log.error('handleAdd vscode-browser failed', { sessionId, err });
+        });
+        return;
       }
       const plugin = getTabKind(kind);
       const initialState = plugin ? plugin.defaultState() : null;
