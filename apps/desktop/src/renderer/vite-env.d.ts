@@ -5509,6 +5509,7 @@ interface ElectronAPI {
       cb: (request?: import('../shared/githubSetup').GithubSetupOpenRequest) => void,
     ) => () => void;
     get: (workdir: string) => Promise<import('@/lib/gitContext.types').GitContextSnapshot>;
+    getRemoteUrl: (workdir: string) => Promise<string | null>;
     getForSession: (input: {
       sessionId: string;
       workingDir: string | null;

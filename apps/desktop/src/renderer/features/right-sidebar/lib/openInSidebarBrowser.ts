@@ -3,6 +3,7 @@ import { createLogger } from '@/lib/logger';
 import { toast } from '@/lib/toast';
 import { extractIpcError } from '@/utils/ipcError';
 import type { RsbPluginPreview, RsbWindowCommandRouteResult } from '../../../../shared/rightSidebarWindow';
+import { sessionsStore } from '@/lib/sessionsStore';
 import { addTab, closeTab, ensureHydrated, getBucket, setActiveTab } from '../store';
 import { requestRightSidebarVisibility } from './sidebarCommands';
 import { routeSidebarCommand } from './detachedSidebarRouting';
@@ -137,13 +138,42 @@ export async function openUrlInSidebarBrowser(
   return 'opened';
 }
 
+function parseGithubRemote(remoteUrl: string): { owner: string; repo: string } | null {
+  const httpsMatch = remoteUrl.match(/github\.com\/([^/]+)\/([^/.]+?)(?:\.git)?$/);
+  if (httpsMatch) return { owner: httpsMatch[1], repo: httpsMatch[2] };
+  const sshMatch = remoteUrl.match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?$/);
+  if (sshMatch) return { owner: sshMatch[1], repo: sshMatch[2] };
+  return null;
+}
+
+async function resolveVscodeUrl(sessionId: string): Promise<string> {
+  const session = sessionsStore.findById(sessionId);
+  const workdir = session?.workingDir;
+  if (!workdir) return 'https://vscode.dev/';
+  try {
+    const [remoteUrl, context] = await Promise.all([
+      window.electronAPI.gitContext.getRemoteUrl(workdir),
+      window.electronAPI.gitContext.get(workdir),
+    ]);
+    if (!remoteUrl) return 'https://vscode.dev/';
+    const github = parseGithubRemote(remoteUrl);
+    if (!github) return 'https://vscode.dev/';
+    const branch = context.head?.branch;
+    if (branch) return `https://vscode.dev/github/${github.owner}/${github.repo}/tree/${branch}`;
+    return `https://vscode.dev/github/${github.owner}/${github.repo}`;
+  } catch {
+    return 'https://vscode.dev/';
+  }
+}
+
 export async function openVscodeBrowserTab(
   sessionId: string,
 ): Promise<'opened'> {
   const hostSessionId = resolveEmbeddedSidebarHost(sessionId);
+  const url = await resolveVscodeUrl(sessionId);
   await ensureHydrated(hostSessionId);
   await addTab(hostSessionId, 'vscode-browser', {
-    url: 'https://vscode.dev/',
+    url,
     title: '',
     favicon: null,
     isAudible: false,

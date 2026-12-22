@@ -6180,6 +6180,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onGithubConnected: fanOutGithubConnected,
     onGithubSetupOpen: fanOutGithubSetupOpen,
     get: (workdir: string): Promise<unknown> => ipcRenderer.invoke('git-context:get', workdir),
+    getRemoteUrl: (workdir: string): Promise<string | null> => ipcRenderer.invoke('git-context:get-remote-url', workdir),
     getForSession: (input: {
       sessionId: string;
       workingDir: string | null;
