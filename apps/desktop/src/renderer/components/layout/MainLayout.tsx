@@ -1992,7 +1992,8 @@ function MainLayoutContent() {
         case 'openVscodeBrowserTab': {
           const sessionId = rightSidebarSessionIdRef.current;
           if (!sessionId) return false;
-          void openVscodeBrowserTab(sessionId).catch((error) =>
+          const wdi = rightSidebarWorkdirInfoRef.current;
+          void openVscodeBrowserTab(sessionId, { workdir: wdi.workdir, remoteHostId: wdi.remoteHostId }).catch((error) =>
             applicationMenuLog.warn('VSCode browser tab action failed', error),
           );
           return true;

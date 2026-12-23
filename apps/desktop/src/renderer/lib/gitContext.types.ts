@@ -4,9 +4,15 @@ export interface GitHeadInfo {
   shortSha: string | null;
 }
 
+export interface GitGithubRemote {
+  owner: string;
+  repo: string;
+}
+
 export interface GitContextSnapshot {
   workdir: string;
   head: GitHeadInfo | null;
+  github: GitGithubRemote | null;
 }
 
 export type GitContextDirSource = 'telemetry' | 'worktree' | 'workingDir' | 'remote' | null;

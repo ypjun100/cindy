@@ -137,13 +137,51 @@ export async function openUrlInSidebarBrowser(
   return 'opened';
 }
 
+async function resolveVscodeUrl(
+  sessionId: string,
+  workdir: string | null,
+  remoteHostId: string | null,
+): Promise<string> {
+  if (!workdir || remoteHostId) return 'https://vscode.dev/';
+  try {
+    const context = await window.electronAPI.gitContext.get(workdir);
+    if (!context.github) return 'https://vscode.dev/';
+    const { owner, repo } = context.github;
+    const ownerLower = owner.toLowerCase();
+    const repoLower = repo.toLowerCase();
+    try {
+      const refs = await window.electronAPI.gitContext.listPrRefs(sessionId);
+      const activePr = refs.find(
+        (ref) =>
+          !ref.removedAt &&
+          (ref.provider ?? 'github') === 'github' &&
+          ref.owner.toLowerCase() === ownerLower &&
+          ref.repo.toLowerCase() === repoLower,
+      );
+      if (activePr) {
+        return `https://github.dev/${activePr.owner}/${activePr.repo}/pull/${activePr.prNumber}`;
+      }
+    } catch { /* PR refs unavailable, fall through to branch/repo */ }
+    const branch = context.head?.branch;
+    if (branch) {
+      const encodedBranch = branch.split('/').map(encodeURIComponent).join('/');
+      return `https://vscode.dev/github/${owner}/${repo}/tree/${encodedBranch}`;
+    }
+    return `https://vscode.dev/github/${owner}/${repo}`;
+  } catch {
+    return 'https://vscode.dev/';
+  }
+}
+
 export async function openVscodeBrowserTab(
   sessionId: string,
+  context?: { workdir?: string; remoteHostId?: string | null },
 ): Promise<'opened'> {
   const hostSessionId = resolveEmbeddedSidebarHost(sessionId);
+  const url = await resolveVscodeUrl(sessionId, context?.workdir ?? null, context?.remoteHostId ?? null);
   await ensureHydrated(hostSessionId);
   await addTab(hostSessionId, 'vscode-browser', {
-    url: 'https://vscode.dev/',
+    url,
     title: '',
     favicon: null,
     isAudible: false,

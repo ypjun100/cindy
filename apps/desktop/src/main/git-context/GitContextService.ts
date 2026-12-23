@@ -5,7 +5,9 @@ import type { WatchedFsEvent } from '../watcher-host/protocol.js';
 import type { WatcherHostSubscription } from '../watcher-host/WatcherHostClient.js';
 import {
   readGitHead,
+  readGitOriginGithub,
   resolveHeadLocation,
+  type GitGithubRemote,
   type GitHeadInfo,
 } from './headReader.js';
 
@@ -26,6 +28,7 @@ const defaultSubscribeFn: GitWatchSubscribeFn = async (dir, ignore, onEvents, on
 export interface GitContextSnapshot {
   workdir: string;
   head: GitHeadInfo | null;
+  github: GitGithubRemote | null;
 }
 
 interface WatchEntry {
@@ -58,9 +61,12 @@ export class GitContextService {
 
   async get(workdir: string): Promise<GitContextSnapshot> {
     const key = path.resolve(workdir);
-    const head = await readGitHead(key);
+    const [head, github] = await Promise.all([
+      readGitHead(key),
+      readGitOriginGithub(key).catch(() => null),
+    ]);
     this.lastSnapshot.set(key, head);
-    return { workdir: key, head };
+    return { workdir: key, head, github };
   }
 
   async watch(workdir: string, consumer: string): Promise<void> {
@@ -176,7 +182,8 @@ export class GitContextService {
     const prev = this.lastSnapshot.get(key);
     if (prev !== undefined && headEquals(prev, head)) return;
     this.lastSnapshot.set(key, head);
-    this.onChanged({ workdir: key, head });
+    const github = await readGitOriginGithub(key).catch(() => null);
+    this.onChanged({ workdir: key, head, github });
   }
 }
 

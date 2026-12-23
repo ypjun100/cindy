@@ -508,6 +508,7 @@ export function registerGitContextIpc(deps?: { readGitlabPluginToken?: (host: st
     return gitContextService!.get(dir);
   });
 
+
   ipcMain.handle(GIT_CONTEXT_INVOKE.GET_FOR_SESSION, async (event, payload: unknown) => {
     const obj = payload as {
       sessionId?: unknown;

@@ -14,7 +14,9 @@ import { listRegisteredProjectPaths } from '../../../desktop/src/main/localDb/ip
 import {
   hasReadableGitHead,
   readGitHead,
+  readGitOriginGithub,
   resolveGitCommonDir,
+  type GitGithubRemote,
   type GitHeadInfo,
 } from '../../../desktop/src/main/git-context/headReader.js';
 import {
@@ -82,8 +84,9 @@ export const GIT_WORKTREE_RESULT_FIELDS = {
     result: { workdir: 'required', branch: 'required' } satisfies ResultFields<LinkedWorktreeRead>,
   },
   'git-context:get': {
-    result: { workdir: 'required', head: 'required' } satisfies ResultFields<GitContextRead>,
+    result: { workdir: 'required', head: 'required', github: 'optional' } satisfies ResultFields<GitContextRead>,
     'result.head': { kind: 'required', branch: 'required', shortSha: 'required' } satisfies ResultFields<GitHeadInfo>,
+    'result.github': { owner: 'required', repo: 'required' } satisfies ResultFields<GitGithubRemote>,
   },
   'git-context:get-for-session': {
     result: { workdir: 'required', head: 'required', source: 'required' } satisfies ResultFields<SessionGitDirResult>,
@@ -611,10 +614,14 @@ function gitWorktreeAccess(deps: GitWorktreeDeps) {
       const shared = budgetFor(ctx);
       const { physical, scope } = await authorizedDirectory(args[0], ctx, admission);
       const insideRepo = await repoInsideScope(physical, scope, shared);
+      const authDir = authorizeGitDir(scope);
       return {
         workdir: physical,
         head: insideRepo
-          ? await readGitHead(physical, { authorizeGitDir: authorizeGitDir(scope) })
+          ? await readGitHead(physical, { authorizeGitDir: authDir })
+          : null,
+        github: insideRepo
+          ? await readGitOriginGithub(physical, { authorizeGitDir: authDir }).catch(() => null)
           : null,
       };
     }),
